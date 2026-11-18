@@ -12,13 +12,18 @@ class HoldToDrive(Node):
         super().__init__('hold_to_drive')
         self.declare_parameter('linear_speed', 0.10)
         self.declare_parameter('angular_speed', 0.60)
-        self.declare_parameter('publish_rate', 10.0)
+        self.declare_parameter('publish_rate', 20.0)
+        self.declare_parameter('release_debounce_ms', 80)
 
         self.linear_speed = float(self.get_parameter('linear_speed').value)
         self.angular_speed = float(self.get_parameter('angular_speed').value)
         publish_rate = float(self.get_parameter('publish_rate').value)
+        self.release_debounce_ms = int(
+            self.get_parameter('release_debounce_ms').value
+        )
         self.publisher = self.create_publisher(Twist, '/cmd_vel', 10)
         self.active_key = None
+        self.release_job = None
 
         self.root = tk.Tk()
         self.root.title('Yahboom Hold-to-Drive')
@@ -89,12 +94,27 @@ class HoldToDrive(Node):
         command, label = self.command_for_key(key)
         if command is None:
             return
+        if self.release_job is not None:
+            self.root.after_cancel(self.release_job)
+            self.release_job = None
         self.active_key = key
         self.publisher.publish(command)
         self.status.configure(text=label, fg='green')
 
     def on_key_release(self, event):
-        if self.normalize_key(event) == self.active_key:
+        key = self.normalize_key(event)
+        if key != self.active_key:
+            return
+        if self.release_job is not None:
+            self.root.after_cancel(self.release_job)
+        self.release_job = self.root.after(
+            self.release_debounce_ms,
+            lambda: self.finish_release(key),
+        )
+
+    def finish_release(self, key):
+        self.release_job = None
+        if key == self.active_key:
             self.stop()
 
     def on_focus_out(self, _event):
@@ -113,6 +133,9 @@ class HoldToDrive(Node):
             self.root.after(20, self.spin_ros)
 
     def stop(self):
+        if self.release_job is not None:
+            self.root.after_cancel(self.release_job)
+            self.release_job = None
         self.active_key = None
         self.publisher.publish(Twist())
         self.status.configure(text='已停车', fg='red')
