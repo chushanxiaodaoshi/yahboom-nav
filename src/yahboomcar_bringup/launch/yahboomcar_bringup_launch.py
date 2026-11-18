@@ -56,7 +56,7 @@ def generate_launch_description():
         name='camera_down',
         output='screen',
         parameters=[{
-            'tilt_angle': -60,
+            'tilt_angle': -80,
             'publish_period': 1.0,
         }],
     )

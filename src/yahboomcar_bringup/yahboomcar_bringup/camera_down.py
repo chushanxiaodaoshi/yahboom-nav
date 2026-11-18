@@ -8,7 +8,7 @@ class CameraDown(Node):
 
     def __init__(self):
         super().__init__('camera_down')
-        self.declare_parameter('tilt_angle', -60)
+        self.declare_parameter('tilt_angle', -80)
         self.declare_parameter('publish_period', 1.0)
 
         angle = self.get_parameter('tilt_angle').value

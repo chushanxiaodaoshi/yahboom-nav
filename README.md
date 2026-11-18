@@ -4,7 +4,7 @@ Yahboom MicroROS 小车的二维激光导航研究仓库。当前首个可运行
 
 `GMapping → 保存地图 → AMCL → NavFn → DWB + Nav2 Costmap → /cmd_vel`
 
-相机图像不参与定位或避障；bringup 会持续将相机俯仰舵机保持在 `-60°`。
+相机图像不参与定位或避障；bringup 会持续将相机俯仰舵机保持在 `-80°`。
 
 ## 当前虚拟机直接运行
 
