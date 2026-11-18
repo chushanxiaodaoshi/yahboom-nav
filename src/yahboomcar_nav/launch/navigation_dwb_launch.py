@@ -13,8 +13,7 @@ def generate_launch_description():
 
     use_sim_time = LaunchConfiguration('use_sim_time', default='false')
     namespece = LaunchConfiguration('namespece', default='')
-    map_yaml_path = LaunchConfiguration(
-        'maps', default=os.path.join(package_path, 'maps', 'default_map.yaml'))
+    map_yaml_path = LaunchConfiguration('maps')
     nav2_param_path = LaunchConfiguration('params_file', default=os.path.join(
         package_path, 'params', 'dwb_nav_params.yaml'))
 
@@ -23,7 +22,7 @@ def generate_launch_description():
                               description='Use simulation (Gazebo) clock if true'),
         DeclareLaunchArgument('namespece', default_value=namespece,
                               description='Use simulation (Gazebo) clock if true'),
-        DeclareLaunchArgument('maps', default_value=map_yaml_path,
+        DeclareLaunchArgument('maps',
                               description='Full path to map file to load'),
         DeclareLaunchArgument('params_file', default_value=nav2_param_path,
                               description='Full path to param file to load'),

@@ -26,16 +26,10 @@ cd /home/yahboom/yahboom-nav
 ./scripts/save_map.sh my_room
 ```
 
-导航（不传地图时使用仓库自带的 smoke-test 地图）：
+使用保存并检查过的地图启动导航：
 
 ```bash
 cd /home/yahboom/yahboom-nav
-./scripts/start_navigation.sh
-```
-
-使用新地图：
-
-```bash
 ./scripts/start_navigation.sh /home/yahboom/yahboom-nav/maps/my_room.yaml
 ```
 
@@ -64,7 +58,7 @@ baseline与后续分支应使用相同起点、目标点、障碍物位置和记
 
 ## 仓库边界
 
-仓库只保留导航闭环直接需要的源码、参数、URDF、脚本和一份验证地图。`build/`、`install/`、`log/`、运行生成地图、相机视觉、多车和网页控制均不纳入版本管理。
+仓库只保留导航闭环直接需要的源码、参数、URDF和脚本。`build/`、`install/`、`log/`、运行生成地图、相机视觉、多车和网页控制均不纳入版本管理。
 
 当前 VM 已安装的 `imu_tools`、GMapping、`robot_localization` 和 Nav2 被视作系统依赖。`scripts/common.sh` 先加载这些依赖，再加载本仓库，确保仓库版本覆盖出厂工作空间中的同名包。
 

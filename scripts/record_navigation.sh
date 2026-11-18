@@ -4,8 +4,13 @@ set -eo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${script_dir}/common.sh"
 
-label="${1:-baseline}"
-map_path="${2:-${repo_root}/maps/default_map.yaml}"
+if [[ "$#" -ne 2 ]]; then
+    echo "Usage: $0 RUN_LABEL /absolute/path/to/map.yaml" >&2
+    exit 2
+fi
+
+label="$1"
+map_path="$2"
 timestamp="$(date +%Y%m%d_%H%M%S)"
 run_dir="${repo_root}/bags/${timestamp}_${label}"
 
