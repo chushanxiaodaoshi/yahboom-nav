@@ -60,7 +60,7 @@ RECORD_COSTMAPS=1 ./scripts/record_navigation.sh baseline_obstacle_test \
 
 baseline与后续分支应使用相同起点、目标点、障碍物位置和记录脚本，才能进行有效对比。
 
-逐终端运行和诊断方法见 [BASELINE_NAVIGATION_COMMANDS.md](BASELINE_NAVIGATION_COMMANDS.md)。
+现场运行优先看 [BASELINE_QUICKSTART.md](BASELINE_QUICKSTART.md)，完整逐终端命令和诊断方法见 [BASELINE_NAVIGATION_COMMANDS.md](BASELINE_NAVIGATION_COMMANDS.md)。
 
 ## 仓库边界
 
