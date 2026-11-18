@@ -25,6 +25,7 @@ setup(
     entry_points={
         'console_scripts': [
             'camera_down = yahboomcar_bringup.camera_down:main',
+            'hold_to_drive = yahboomcar_bringup.hold_to_drive:main',
         ],
     },
 )

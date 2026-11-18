@@ -91,8 +91,10 @@ ros2 launch yahboomcar_nav display_launch.py
 先把小车放到地面，清空运动区域。打开终端 6，执行第 0 节的环境命令，然后运行：
 
 ```bash
-ros2 run teleop_twist_keyboard teleop_twist_keyboard
+ros2 run yahboomcar_bringup hold_to_drive
 ```
+
+控制窗口中按住 `W/S/A/D` 或方向键移动，松开移动键立即停车；`K`或空格始终立即停车。窗口失焦或关闭时也会自动发布零速度。
 
 缓慢走遍需要导航的区域：
 

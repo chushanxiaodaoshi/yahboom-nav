@@ -81,18 +81,21 @@ RViz中确认：
 
 ```bash
 source /home/yahboom/yahboom-nav/scripts/common.sh
-ros2 run teleop_twist_keyboard teleop_twist_keyboard
+ros2 run yahboomcar_bringup hold_to_drive
 ```
 
-常用按键：
+控制窗口打开后先点击窗口，使其获得键盘焦点：
 
 ```text
-i：前进
-,：后退
-j：左转
-l：右转
-k：停止
+按住 W 或 ↑：前进
+按住 S 或 ↓：后退
+按住 A 或 ←：左转
+按住 D 或 →：右转
+松开移动键：立即停车
+K 或空格：立即停车
 ```
+
+控制窗口失去焦点或被关闭时也会发布零速度。
 
 建图时：
 
@@ -126,7 +129,7 @@ test_room.pgm
 test_room.yaml
 ```
 
-保存后在遥控终端按 `k`，然后在建图终端按 `Ctrl+C`。
+保存后在遥控窗口按 `K`，然后关闭控制窗口，并在建图终端按 `Ctrl+C`。
 
 ## 6. 启动导航
 
