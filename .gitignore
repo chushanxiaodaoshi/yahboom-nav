@@ -1,0 +1,21 @@
+build/
+install/
+log/
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+.vscode/
+.idea/
+*.user
+
+.ros/
+*.bag
+*.db3
+
+# Generated maps are experiment data. Keep only the checked-in smoke-test map.
+maps/*.pgm
+maps/*.yaml
+!maps/default_map.pgm
+!maps/default_map.yaml
