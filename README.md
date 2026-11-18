@@ -39,6 +39,27 @@ cd /home/yahboom/yahboom-nav
 ./scripts/start_navigation.sh /home/yahboom/yahboom-nav/maps/my_room.yaml
 ```
 
+## 记录baseline实验
+
+导航启动后，另开终端录制一轮完整实验：
+
+```bash
+cd /home/yahboom/yahboom-nav
+./scripts/record_navigation.sh baseline_room1 \
+  /home/yahboom/yahboom-nav/maps/my_room.yaml
+```
+
+完成目标后按 `Ctrl+C`。记录位于 `bags/时间_标签/`，包含rosbag、Git版本、导航参数、地图副本和实验笔记模板。`bags/`不会进入Git。
+
+默认不录制体积较大的Costmap；排查避障细节时可开启：
+
+```bash
+RECORD_COSTMAPS=1 ./scripts/record_navigation.sh baseline_obstacle_test \
+  /home/yahboom/yahboom-nav/maps/my_room.yaml
+```
+
+baseline与后续分支应使用相同起点、目标点、障碍物位置和记录脚本，才能进行有效对比。
+
 逐终端运行和诊断方法见 [BASELINE_NAVIGATION_COMMANDS.md](BASELINE_NAVIGATION_COMMANDS.md)。
 
 ## 仓库边界

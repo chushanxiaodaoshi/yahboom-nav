@@ -13,6 +13,7 @@ __pycache__/
 .ros/
 *.bag
 *.db3
+bags/
 
 # Generated maps are experiment data. Keep only the checked-in smoke-test map.
 maps/*.pgm
