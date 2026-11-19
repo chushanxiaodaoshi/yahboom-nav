@@ -6,6 +6,8 @@ from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.descriptions import ParameterFile
+from nav2_common.launch import RewrittenYaml
 
 def generate_launch_description():
     package_path = get_package_share_directory('yahboomcar_nav')
@@ -16,6 +18,25 @@ def generate_launch_description():
     map_yaml_path = LaunchConfiguration('maps')
     nav2_param_path = LaunchConfiguration('params_file', default=os.path.join(
         package_path, 'params', 'dwb_nav_params.yaml'))
+    no_recovery_bt = os.path.join(
+        package_path,
+        'behavior_trees',
+        'navigate_to_pose_no_recovery.xml',
+    )
+    configured_params = ParameterFile(
+        RewrittenYaml(
+            source_file=nav2_param_path,
+            root_key=namespece,
+            param_rewrites={
+                # Humble installations use one of these names depending on
+                # the exact Nav2 patch level. Set both deliberately.
+                'default_bt_xml_filename': no_recovery_bt,
+                'default_nav_to_pose_bt_xml': no_recovery_bt,
+            },
+            convert_types=True,
+        ),
+        allow_substs=True,
+    )
 
     return LaunchDescription([
         DeclareLaunchArgument('use_sim_time', default_value=use_sim_time,
@@ -34,7 +55,7 @@ def generate_launch_description():
                 'map': map_yaml_path,
                 'use_sim_time': use_sim_time,
                 'namespece': namespece,
-                'params_file': nav2_param_path}.items(),
+                'params_file': configured_params}.items(),
         ),
         Node(
             package='yahboomcar_nav',
