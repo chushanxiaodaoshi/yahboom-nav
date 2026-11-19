@@ -194,9 +194,11 @@ local_costmap:
       width: 3
       height: 3
       resolution: 0.05
-      # Physical chassis: 0.30 m front-to-back x 0.20 m left-to-right.
-      footprint: "[[-0.15, -0.10], [-0.15, 0.10], [0.15, 0.10], [0.15, -0.10]]"
-      footprint_padding: 0.01
+      # Baseline bring-up only: treat the robot as a point so map speckles do
+      # not mask whether the navigation chain itself works. Restore the
+      # measured 0.30 m x 0.20 m footprint after this diagnostic succeeds.
+      robot_radius: 0.01
+      footprint_padding: 0.0
       plugins: ["obstacle_layer", "inflation_layer"]
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
@@ -230,9 +232,9 @@ global_costmap:
       global_frame: map
       robot_base_frame: base_link
       use_sim_time: False
-      # Keep the same physical footprint in global and local collision checks.
-      footprint: "[[-0.15, -0.10], [-0.15, 0.10], [0.15, 0.10], [0.15, -0.10]]"
-      footprint_padding: 0.01
+      # Baseline bring-up only: effectively a point robot (see local costmap).
+      robot_radius: 0.01
+      footprint_padding: 0.0
       resolution: 0.05
       track_unknown_space: true
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
