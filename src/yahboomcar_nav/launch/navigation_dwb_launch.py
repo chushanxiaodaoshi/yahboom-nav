@@ -54,10 +54,6 @@ def generate_launch_description():
                 'params_file': configured_params}.items(),
         ),
         Node(
-            package='yahboomcar_nav',
-            executable='stop_car'
-        ) ,
-        Node(
      package='tf2_ros',
      executable='static_transform_publisher',
      name='base_link_to_base_laser',

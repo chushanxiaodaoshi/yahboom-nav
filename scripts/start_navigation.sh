@@ -2,8 +2,18 @@
 set -eo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+stop_robot() {
+    # The ESP32 keeps the last velocity command, so send several zero commands
+    # after Nav2 exits. Multiple samples also allow DDS discovery to complete.
+    echo "Stopping robot..."
+    ros2 topic pub -r 20 --times 10 /cmd_vel geometry_msgs/msg/Twist '{}' \
+        >/dev/null 2>&1 || true
+}
+
 "${script_dir}/start_agent.sh"
 source "${script_dir}/common.sh"
+trap stop_robot EXIT
 
 if [[ "$#" -ne 1 ]]; then
     echo "Usage: $0 /absolute/path/to/map.yaml" >&2
@@ -25,4 +35,4 @@ echo "Waiting up to 30 seconds for /scan..."
 timeout 30 ros2 topic echo /scan --once >/dev/null
 echo "Navigation is starting with map: ${map_path}"
 echo "In RViz, set 2D Pose Estimate once before setting any Nav2 Goal."
-exec ros2 launch yahboomcar_nav navigation_all_launch.py maps:="${map_path}"
+ros2 launch yahboomcar_nav navigation_all_launch.py maps:="${map_path}"
