@@ -6,7 +6,6 @@ from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-from launch_ros.descriptions import ParameterFile
 from nav2_common.launch import RewrittenYaml
 
 def generate_launch_description():
@@ -23,19 +22,16 @@ def generate_launch_description():
         'behavior_trees',
         'navigate_to_pose_no_recovery.xml',
     )
-    configured_params = ParameterFile(
-        RewrittenYaml(
-            source_file=nav2_param_path,
-            root_key=namespece,
-            param_rewrites={
-                # Humble installations use one of these names depending on
-                # the exact Nav2 patch level. Set both deliberately.
-                'default_bt_xml_filename': no_recovery_bt,
-                'default_nav_to_pose_bt_xml': no_recovery_bt,
-            },
-            convert_types=True,
-        ),
-        allow_substs=True,
+    configured_params = RewrittenYaml(
+        source_file=nav2_param_path,
+        root_key=namespece,
+        param_rewrites={
+            # Humble installations use one of these names depending on
+            # the exact Nav2 patch level. Set both deliberately.
+            'default_bt_xml_filename': no_recovery_bt,
+            'default_nav_to_pose_bt_xml': no_recovery_bt,
+        },
+        convert_types=True,
     )
 
     return LaunchDescription([
