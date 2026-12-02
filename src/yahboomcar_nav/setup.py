@@ -32,6 +32,7 @@ setup(
             'scan_filter = yahboomcar_nav.scan_filter:main',
             'relocalize = yahboomcar_nav.relocalize:main',
             'field_tracker = yahboomcar_nav.field_tracker:main',
+            'predictive_yield = yahboomcar_nav.predictive_yield:main',
         ],
     },
 )

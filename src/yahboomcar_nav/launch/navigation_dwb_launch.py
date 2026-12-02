@@ -49,6 +49,8 @@ def generate_launch_description():
              name='lifecycle_manager_localization',
              parameters=[{'autostart': True, 'node_names': ['map_server'],
                           'use_sim_time': use_sim_time}]),
+        Node(package='yahboomcar_nav', executable='predictive_yield', output='screen',
+             parameters=[{'use_sim_time': use_sim_time}]),
         Node(package='yahboomcar_nav', executable='field_tracker', output='screen',
              parameters=[{'use_sim_time': use_sim_time}]),
         *[Node(package=package, executable=executable, name=executable,

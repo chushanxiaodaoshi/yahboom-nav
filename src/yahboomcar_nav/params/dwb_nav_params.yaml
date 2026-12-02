@@ -329,7 +329,7 @@ collision_monitor:
   ros__parameters:
     base_frame_id: base_footprint
     odom_frame_id: odom
-    cmd_vel_in_topic: cmd_vel_checked_input
+    cmd_vel_in_topic: cmd_vel_predicted
     cmd_vel_out_topic: cmd_vel
     source_timeout: 0.5
     stop_pub_timeout: 2.0

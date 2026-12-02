@@ -1,0 +1,104 @@
+"""Yield to tracked crossing obstacles before the reactive collision monitor."""
+from collections import deque
+import math
+
+import numpy as np
+import rclpy
+from geometry_msgs.msg import Point, Twist
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
+from sensor_msgs.msg import LaserScan
+from tf2_ros import Buffer, TransformException, TransformListener
+from visualization_msgs.msg import Marker
+
+from .motion_prediction import HORIZON, clusters, intersects, update
+from .relocalize import yaw
+
+
+class PredictiveYield(Node):
+    def __init__(self):
+        super().__init__('predictive_yield')
+        self.buffer = Buffer()
+        self.listener = TransformListener(self.buffer, self)
+        self.tracks = []
+        self.pending = deque(maxlen=12)
+        self.last_scan = -math.inf
+        self.hold_until = -math.inf
+        self.output = self.create_publisher(Twist, '/cmd_vel_predicted', 1)
+        self.lines = self.create_publisher(Marker, '/obstacle_predictions', 1)
+        self.create_subscription(LaserScan, '/scan_nav', self.receive, qos_profile_sensor_data)
+        self.create_subscription(Twist, '/cmd_vel_checked_input', self.command, 1)
+        self.create_timer(0.025, self.process)
+
+    def receive(self, scan):
+        self.pending.append(scan)
+
+    def process(self):
+        now = self.get_clock().now().nanoseconds*1e-9
+        while self.pending:
+            scan = self.pending[0]
+            stamp = Time.from_msg(scan.header.stamp)
+            seconds = stamp.nanoseconds*1e-9
+            if seconds <= self.last_scan or abs(now-seconds) > 0.45:
+                self.pending.popleft()
+                continue
+            try:
+                t = self.buffer.lookup_transform('odom', scan.header.frame_id, stamp).transform
+            except TransformException:
+                return  # Wait for the EKF pose at acquisition time.
+            self.pending.popleft()
+            break
+        else:
+            return
+        angle = yaw(t.rotation)
+        c, s = math.cos(angle), math.sin(angle)
+        rotation = np.array([[c, -s], [s, c]])
+        origin = np.array([t.translation.x, t.translation.y])
+        detections = [(origin+rotation@p, r) for p, r in clusters(scan)]
+        self.tracks = update(self.tracks, detections, seconds)
+        self.last_scan = seconds
+        marker = Marker()
+        marker.header.frame_id = 'odom'
+        marker.header.stamp = scan.header.stamp
+        marker.type = Marker.LINE_LIST
+        marker.pose.orientation.w = 1.0
+        marker.scale.x = 0.03
+        marker.color.r, marker.color.g, marker.color.a = 1.0, 0.5, 1.0
+        marker.lifetime.nanosec = 450000000
+        for track in self.tracks:
+            if track.moving() and track.stamp == seconds:
+                for pos in (track.position, track.position+HORIZON*track.velocity):
+                    marker.points.append(Point(x=float(pos[0]), y=float(pos[1]), z=0.1))
+        self.lines.publish(marker)
+
+    def command(self, cmd):
+        now = self.get_clock().now().nanoseconds*1e-9
+        if not 0 <= now-self.last_scan <= 0.45:
+            self.output.publish(Twist())
+            return
+        try:
+            tf = self.buffer.lookup_transform('odom', 'base_footprint', Time())
+        except TransformException:
+            self.output.publish(Twist())
+            return
+        if abs(now-Time.from_msg(tf.header.stamp).nanoseconds*1e-9) > 0.45:
+            self.output.publish(Twist())
+            return
+        t = tf.transform
+        pose = np.array([t.translation.x, t.translation.y, yaw(t.rotation)])
+        if intersects(self.tracks, now, pose, cmd.linear.x, cmd.angular.z):
+            self.hold_until = now+0.25
+        self.output.publish(Twist() if now < self.hold_until else cmd)
+
+
+def main():
+    rclpy.init()
+    node = PredictiveYield()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()

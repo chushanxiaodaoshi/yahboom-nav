@@ -37,6 +37,16 @@ Panels:
 Visualization Manager:
   Class: ""
   Displays:
+    - Class: rviz_default_plugins/Marker
+      Name: Obstacle predictions
+      Enabled: true
+      Value: true
+      Marker Topic:
+        Value: /obstacle_predictions
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 1
     - Alpha: 0.5
       Cell Size: 1
       Class: rviz_default_plugins/Grid
