@@ -49,6 +49,8 @@
 
 ## 6. 参考方案与取舍
 
+相似地点误定位进一步采用静止时的二维全图匹配。新增的 `MapMatcher.match()` 以地图障碍的距离场评价雷达端点，对已知空闲区和 24 个航向先粗搜，再对分散的 12 个候选局部细搜。三帧观测都要支持最佳候选，且与其它位置或朝向的得分有足够差距才向 AMCL 发布初始位姿。相同视角的多帧可以减少偶然读数影响，完全对称的环境仍需人工指定位置。这个模块用于启动和停车后的重新定位，行驶中的连续跟踪仍由 AMCL 完成。
+
 - T-DT 的导航组件将搜索、路径简化、安全走廊及多项式轨迹优化组合起来。可借鉴其规划与平滑分层设计，先对比 NavFn 的 A* 选项及路径平滑，再决定是否引入求解器。需要验证轨迹在本车转弯约束下可跟踪。[tdt-nav-kit](https://github.com/T-DT-Algorithm-2026/tdt-nav-kit)
 - z-localization 使用 Livox Mid-360 的三维点云与 IMU。可借鉴对动态残影的处理和先检索、再配准的重定位结构，在本车上分别评估 2D 占据图清理和多候选扫描匹配。[z-localization](https://github.com/mozihe/z-localization)
 - Generalized-ICP 是 Segal 等人在 RSS 2009 提出的局部配准方法。可作为扫描配准的参考，仍需检验相似地点歧义、初值和退化场景。[Generalized-ICP](https://www.roboticsproceedings.org/rss05/p21.html)

@@ -7,7 +7,7 @@
         </RateController>
         <FollowPath path="{path}" controller_id="FollowPath"/>
       </PipelineSequence>
-      <Wait wait_duration="0.5"/>
+      <Wait wait_duration="1"/>
     </RecoveryNode>
   </BehaviorTree>
 </root>

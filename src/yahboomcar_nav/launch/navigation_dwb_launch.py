@@ -60,6 +60,8 @@ def generate_launch_description():
              parameters=[{'autostart': True, 'use_sim_time': use_sim_time,
                           'node_names': [item[1] for item in nav_nodes]}]),
         Node(package='yahboomcar_nav', executable='scan_filter', output='screen'),
+        Node(package='yahboomcar_nav', executable='relocalize', output='screen',
+             parameters=[{'use_sim_time': use_sim_time}]),
         Node(
      package='tf2_ros',
      executable='static_transform_publisher',
