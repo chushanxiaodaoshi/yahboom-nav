@@ -6,6 +6,7 @@ from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from nav2_common.launch import RewrittenYaml
 
 def generate_launch_description():
     package_path = get_package_share_directory('yahboomcar_nav')
@@ -16,6 +17,20 @@ def generate_launch_description():
     map_yaml_path = LaunchConfiguration('maps')
     nav2_param_path = LaunchConfiguration('params_file', default=os.path.join(
         package_path, 'params', 'dwb_nav_params.yaml'))
+    configured_params = RewrittenYaml(
+        source_file=nav2_param_path, root_key='',
+        param_rewrites={'default_nav_to_pose_bt_xml': os.path.join(
+            package_path, 'params', 'navigate_fast.xml')}, convert_types=True)
+
+    nav_nodes = [
+        ('nav2_controller', 'controller_server', [('cmd_vel', 'cmd_vel_nav')]),
+        ('nav2_planner', 'planner_server', []),
+        ('nav2_behaviors', 'behavior_server', [('cmd_vel', 'cmd_vel_nav')]),
+        ('nav2_bt_navigator', 'bt_navigator', []),
+        ('nav2_velocity_smoother', 'velocity_smoother',
+         [('cmd_vel', 'cmd_vel_nav'), ('cmd_vel_smoothed', 'cmd_vel_checked_input')]),
+        ('nav2_collision_monitor', 'collision_monitor', []),
+    ]
 
     return LaunchDescription([
         DeclareLaunchArgument('use_sim_time', default_value=use_sim_time,
@@ -29,13 +44,22 @@ def generate_launch_description():
 
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
-                [nav2_bringup_dir, '/launch', '/bringup_launch.py']),
+                [nav2_bringup_dir, '/launch', '/localization_launch.py']),
             launch_arguments={
                 'map': map_yaml_path,
                 'use_sim_time': use_sim_time,
-                'namespece': namespece,
-                'params_file': nav2_param_path}.items(),
+                'params_file': nav2_param_path,
+                'use_composition': 'False',
+                'autostart': 'true'}.items(),
         ),
+        *[Node(package=package, executable=executable, name=executable,
+               output='screen', parameters=[configured_params, {'use_sim_time': use_sim_time}],
+               remappings=remappings) for package, executable, remappings in nav_nodes],
+        Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+             name='lifecycle_manager_navigation', output='screen',
+             parameters=[{'autostart': True, 'use_sim_time': use_sim_time,
+                          'node_names': [item[1] for item in nav_nodes]}]),
+        Node(package='yahboomcar_nav', executable='scan_filter', output='screen'),
         Node(
      package='tf2_ros',
      executable='static_transform_publisher',

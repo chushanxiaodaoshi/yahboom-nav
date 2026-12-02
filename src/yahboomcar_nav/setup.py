@@ -29,6 +29,7 @@ setup(
     entry_points={
         'console_scripts': [
             'stop_car = yahboomcar_nav.stop_car:main',
+            'scan_filter = yahboomcar_nav.scan_filter:main',
         ],
     },
 )

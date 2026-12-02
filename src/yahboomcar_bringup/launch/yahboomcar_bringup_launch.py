@@ -29,10 +29,19 @@ def generate_launch_description():
     )
 
 
-    ekf_node = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource([os.path.join(
-            get_package_share_directory('robot_localization'), 'launch'),
-            '/ekf.launch.py'])
+    ekf_node = Node(
+        package='robot_localization', executable='ekf_node',
+        name='ekf_filter_node', output='screen',
+        remappings=[('/odometry/filtered', '/odom')],
+        parameters=[
+            os.path.join(get_package_share_directory('robot_localization'), 'params', 'ekf.yaml'),
+            {
+                # Integrate wheel forward speed and yaw rate with the IMU rate.
+                # Avoid counting wheel-integrated pose and wheel twist twice.
+                'odom0_config': [False] * 6 + [True, False, False, False, False, True] + [False] * 3,
+                'imu0_config': [False] * 11 + [True] + [False] * 3,
+            },
+        ],
     )
 
 

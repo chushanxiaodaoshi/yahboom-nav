@@ -35,4 +35,7 @@ echo "Waiting up to 30 seconds for /scan..."
 timeout 30 ros2 topic echo /scan --once >/dev/null
 echo "Navigation is starting with map: ${map_path}"
 echo "In RViz, set 2D Pose Estimate once before setting any Nav2 Goal."
-ros2 launch yahboomcar_nav navigation_all_launch.py maps:="${map_path}"
+map_dir="$(mktemp -d)"
+trap 'stop_robot; rm -f -- "${map_dir}/navigation.yaml" "${map_dir}/navigation.pgm"; rmdir -- "${map_dir}"' EXIT
+python3 "${script_dir}/clean_map.py" "${map_path}" "${map_dir}/navigation.yaml"
+ros2 launch yahboomcar_nav navigation_all_launch.py maps:="${map_dir}/navigation.yaml"
