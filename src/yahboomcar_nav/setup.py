@@ -17,8 +17,6 @@ setup(
          glob(os.path.join('launch', '*.*'))),
         (os.path.join('share', package_name, 'params'),
          glob(os.path.join('params', '*.*'))),
-        (os.path.join('share', package_name, 'behavior_trees'),
-         glob(os.path.join('behavior_trees', '*.xml'))),
         (os.path.join('share', package_name, 'rviz'),
          glob(os.path.join('rviz', '*.rviz*'))),
     ],
