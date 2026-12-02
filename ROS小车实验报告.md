@@ -40,7 +40,7 @@
 | 问题 | 基线代码及原因假设 | 优化分支的实现及预期 |
 |---|---|---|
 | 地图伪障碍 | `save_map.sh` 原样保存 GMapping 栅格，运行时 22 cm 圆形模型会进一步压缩可通行空间。 | `clean_map.py` 用 8 邻域连通域识别小斑点，仅处理四周均为已知空闲的微小占据块。启动时生成地图副本。全局和局部代价地图使用 30 × 20 cm 矩形并加 1 cm 边距。实时 `ScanFilter.filter_scan()` 按车体几何剔除自车回波，使车壳以外的近距离障碍仍可进入障碍层。 |
-| 相似位置误停 | AMCL 的相似扫描歧义与 NavFn 的 0.50 m 终点容差都可能表现为停错位置。 | AMCL 改用 `likelihood_field_prob` 并开启 beam skipping，提高取样束数、降低位姿更新门槛；NavFn 容差收紧到 0.10 m。改善异常束干扰及终点替代范围；几何对称时仍需要正确初始位姿。 |
+| 相似位置误停 | 基线 AMCL 在相似地点可能错配，规划容差也可能使实际路径终点偏离目标。 | 启动时多候选全图匹配；行驶中围绕里程计预测做局部距离场优化，每帧限制修正幅度并检查端点支持率。NavFn 终点容差收紧到 0.10 m。 |
 | 超出已建图空间 | 可能包含轮式漂移与全局定位误差，且 `allow_unknown: true` 确实允许路径穿过未知栅格。 | EKF 使用轮式前向速度及轮式和 IMU 的角速度，减少同源位姿和速度重复融合。NavFn 禁止搜索未知区域；此设置约束全局路线，实际车位仍依赖定位。 |
 | 路径更新慢 | 默认行为树每秒一次，且失败可能进入耗时的 Spin 或 BackUp。 | `navigate_fast.xml` 把重规划频率提高到 4 Hz，遇到失败短等待重试，全局代价地图提高到 5 Hz，NavFn 使用 A* 启发式搜索。 |
 | 动态障碍响应慢 | DWB 依赖代价地图，基线没有独立的雷达停车通路。 | 差速 MPPI 预测约 1.8 秒轨迹并检查矩形轮廓；局部代价地图提高到 10 Hz，利用有效无穷距离射线清障。平滑后的速度经 Collision Monitor 再到 `/cmd_vel`，近障可直接减速或停车，绕行仍由规划控制完成。 |
@@ -49,12 +49,13 @@
 
 ## 6. 参考方案与取舍
 
-相似地点误定位进一步采用静止时的二维全图匹配。新增的 `MapMatcher.match()` 以地图障碍的距离场评价雷达端点，对已知空闲区和 24 个航向先粗搜，再对分散的 12 个候选局部细搜。三帧观测都要支持最佳候选，且与其它位置或朝向的得分有足够差距才向 AMCL 发布初始位姿。相同视角的多帧可以减少偶然读数影响，完全对称的环境仍需人工指定位置。这个模块用于启动和停车后的重新定位，行驶中的连续跟踪仍由 AMCL 完成。
+静止时用三帧扫描初始化，在相似候选难以区分时保留 RViz 手动入口。行驶时 `field_tracker.py` 根据扫描时刻的 TF 取得里程计预测和雷达外参，在两层距离场上依次优化二维位姿。残差包含雷达端点到障碍的距离及偏离预测的代价，采用稳健损失降低离群点影响。通过匹配的位姿用于更新 `map→odom`；超过 0.6 秒缺少有效匹配时，导航速度通路输出零速度。若全局初值错在局部观测也相似的位置，该判据仍可能接受错误匹配。
 
 - T-DT 的导航组件将搜索、路径简化、安全走廊及多项式轨迹优化组合起来。可借鉴其规划与平滑分层设计，先对比 NavFn 的 A* 选项及路径平滑，再决定是否引入求解器。需要验证轨迹在本车转弯约束下可跟踪。[tdt-nav-kit](https://github.com/T-DT-Algorithm-2026/tdt-nav-kit)
 - z-localization 使用 Livox Mid-360 的三维点云与 IMU。可借鉴对动态残影的处理和先检索、再配准的重定位结构，在本车上分别评估 2D 占据图清理和多候选扫描匹配。[z-localization](https://github.com/mozihe/z-localization)
 - Generalized-ICP 是 Segal 等人在 RSS 2009 提出的局部配准方法。可作为扫描配准的参考，仍需检验相似地点歧义、初值和退化场景。[Generalized-ICP](https://www.roboticsproceedings.org/rss05/p21.html)
 - Collision Monitor 可直接使用传感器数据触发减速或停车；MPPI 用预测轨迹优化局部控制。两者先核对本机 Humble 的组件和参数，再按实车延迟比较。[Collision Monitor](https://docs.nav2.org/configuration/packages/configuring-collision-monitor.html)、[MPPI](https://docs.nav2.org/configuration/packages/configuring-mppic.html)
-- KISS-ICP（2023）通过自适应匹配距离和稳健核改善三维激光里程计。本车保留原来的二维定位接口，吸收按观测一致性抑制异常的思路，实际使用 AMCL 的束跳过。[KISS-ICP](https://arxiv.org/abs/2209.15397)
+- KISS-ICP（2023）的稳健配准提供离群观测处理的参考。本车实现使用固定二维栅格距离场与 soft-L1 损失。[KISS-ICP](https://arxiv.org/abs/2209.15397)
+- MDF-ALC-SLAM（2026）的二维多分辨率距离场前端与本车传感器和算力条件相符。本实验针对已有地图实现两层距离场跟踪；论文中的关键帧管理、回环和建图后端不属于本次实现范围。[原论文](https://www.mdpi.com/2076-3417/16/21/10726)
 - Mersch 等（2023）使用序列点云的运动分割来维护动态环境地图。实际实现采用二维占据图连通域与已知空闲邻域作为轻量近似，实时障碍走独立传感器通路。[Building Volumetric Beliefs for Dynamic Environments](https://www.ipb.uni-bonn.de/wp-content/papercite-data/pdf/mersch2023ral.pdf)
 - 本次直接集成 Nav2 的差速 MPPI 实现。预测动作序列的设计来自 Williams 等的路径积分控制，其现成 ROS 2 接口能保留全局规划和底盘通信架构。[Model Predictive Path Integral Control](https://doi.org/10.2514/1.G001921)

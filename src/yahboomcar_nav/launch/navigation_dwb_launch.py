@@ -28,7 +28,7 @@ def generate_launch_description():
         ('nav2_behaviors', 'behavior_server', [('cmd_vel', 'cmd_vel_nav')]),
         ('nav2_bt_navigator', 'bt_navigator', []),
         ('nav2_velocity_smoother', 'velocity_smoother',
-         [('cmd_vel', 'cmd_vel_nav'), ('cmd_vel_smoothed', 'cmd_vel_checked_input')]),
+         [('cmd_vel', 'cmd_vel_nav'), ('cmd_vel_smoothed', 'cmd_vel_localized_input')]),
         ('nav2_collision_monitor', 'collision_monitor', []),
     ]
 
@@ -42,16 +42,15 @@ def generate_launch_description():
         DeclareLaunchArgument('params_file', default_value=nav2_param_path,
                               description='Full path to param file to load'),
 
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(
-                [nav2_bringup_dir, '/launch', '/localization_launch.py']),
-            launch_arguments={
-                'map': map_yaml_path,
-                'use_sim_time': use_sim_time,
-                'params_file': nav2_param_path,
-                'use_composition': 'False',
-                'autostart': 'true'}.items(),
-        ),
+        Node(package='nav2_map_server', executable='map_server', name='map_server',
+             parameters=[nav2_param_path, {'yaml_filename': map_yaml_path,
+                                           'use_sim_time': use_sim_time}]),
+        Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+             name='lifecycle_manager_localization',
+             parameters=[{'autostart': True, 'node_names': ['map_server'],
+                          'use_sim_time': use_sim_time}]),
+        Node(package='yahboomcar_nav', executable='field_tracker', output='screen',
+             parameters=[{'use_sim_time': use_sim_time}]),
         *[Node(package=package, executable=executable, name=executable,
                output='screen', parameters=[configured_params, {'use_sim_time': use_sim_time}],
                remappings=remappings) for package, executable, remappings in nav_nodes],

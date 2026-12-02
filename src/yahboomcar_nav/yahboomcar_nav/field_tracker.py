@@ -1,0 +1,152 @@
+"""Local scan tracking against a fixed occupancy grid, seeded by /initialpose."""
+import math
+import time
+
+import numpy as np
+from scipy.ndimage import distance_transform_edt, map_coordinates, maximum_filter
+from scipy.optimize import least_squares
+import rclpy
+from rclpy.duration import Duration
+from rclpy.time import Time
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped, Twist
+from nav_msgs.msg import OccupancyGrid
+from sensor_msgs.msg import LaserScan
+from tf2_ros import Buffer, TransformBroadcaster, TransformListener, TransformException
+from .relocalize import yaw
+
+
+def compose(a, b):
+    c, s = math.cos(a[2]), math.sin(a[2])
+    return np.array([a[0]+c*b[0]-s*b[1], a[1]+s*b[0]+c*b[1], a[2]+b[2]])
+
+
+def inverse(p):
+    return compose([0, 0, -p[2]], -np.array([p[0], p[1], 0]))
+
+
+class Fields:
+    def __init__(self, grid, resolution):
+        self.grid = grid
+        self.res = resolution
+        occupied = grid >= 65
+        self.levels = [(distance_transform_edt(~occ)*resolution*scale, scale)
+                       for occ, scale in [(maximum_filter(occupied, 2)[::2, ::2], 2),
+                                          (occupied, 1)]]
+
+    def track(self, prior, points):
+        def distances(p, field, scale):
+            c, s = math.cos(p[2]), math.sin(p[2])
+            x, y = points.T
+            coordinates = np.array([p[1]+s*x+c*y, p[0]+c*x-s*y]) / (self.res*scale)-0.5
+            return map_coordinates(field, coordinates, order=1, mode='constant', cval=1.)
+
+        p = prior.copy()
+        bound = np.array([0.14, 0.14, 0.14])
+        for field, scale in self.levels:
+            def residual(delta):
+                return np.r_[distances(prior+delta, field, scale), 2.0*delta]
+            fit = least_squares(residual, p-prior, bounds=(-bound, bound),
+                                loss='soft_l1', f_scale=0.08, max_nfev=12)
+            p = prior + fit.x
+        col, row = np.floor(p[:2]/self.res).astype(int)
+        if not (0 <= row < self.grid.shape[0] and 0 <= col < self.grid.shape[1]
+                and self.grid[row, col] == 0):
+            return None
+        return p if np.mean(distances(p, *self.levels[-1]) < 0.14) >= 0.55 else None
+
+
+class Tracker(Node):
+    def __init__(self):
+        super().__init__('field_tracker')
+        self.buffer = Buffer()
+        self.listener = TransformListener(self.buffer, self)
+        self.broadcaster = TransformBroadcaster(self)
+        self.fields = self.offset = self.scan = self.seed = None
+        self.good = -math.inf
+        self.create_subscription(OccupancyGrid, '/map', self.set_map,
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.create_subscription(PoseWithCovarianceStamped, '/initialpose', self.set_seed, 10)
+        self.create_subscription(LaserScan, '/scan_nav', self.receive_scan, qos_profile_sensor_data)
+        self.output = self.create_publisher(Twist, '/cmd_vel_checked_input', 1)
+        self.create_subscription(Twist, '/cmd_vel_localized_input', self.command, 1)
+        self.create_timer(0.05, self.tick)
+
+    def command(self, msg):
+        self.output.publish(msg if time.monotonic()-self.good < 0.6 else Twist())
+
+    def receive_scan(self, msg):
+        if self.scan is None:
+            self.scan = msg
+
+    def set_map(self, msg):
+        p = msg.info.origin
+        self.origin = [p.position.x, p.position.y, yaw(p.orientation)]
+        self.fields = Fields(np.asarray(msg.data).reshape(msg.info.height,msg.info.width),
+                             msg.info.resolution)
+        self.offset = None
+        self.good = -math.inf
+
+    def set_seed(self, msg):
+        if msg.header.frame_id == 'map':
+            p = msg.pose.pose
+            self.seed = [p.position.x, p.position.y, yaw(p.orientation)]
+            self.good = -math.inf
+
+    def tick(self):
+        if time.monotonic()-self.good >= 0.6:
+            self.output.publish(Twist())
+        scan = self.scan
+        if scan is None or self.fields is None or (self.offset is None and self.seed is None):
+            self.scan = None
+            return
+        stamp = Time.from_msg(scan.header.stamp)
+        now = self.get_clock().now()
+        if abs((now-stamp).nanoseconds) > 400_000_000:
+            self.scan = None
+            return
+        try:
+            t = self.buffer.lookup_transform('odom', 'base_footprint', stamp).transform
+            laser = self.buffer.lookup_transform('base_footprint', scan.header.frame_id, stamp).transform
+        except TransformException:
+            return
+        self.scan = None
+        odom = [t.translation.x,t.translation.y,yaw(t.rotation)]
+        if self.seed is not None:
+            self.offset = compose(self.seed, inverse(odom))
+            self.seed = None
+        ranges = np.asarray(scan.ranges)
+        idx = np.flatnonzero(np.isfinite(ranges) & (ranges >= scan.range_min) &
+                             (ranges <= min(6.,scan.range_max)))
+        if len(idx) < 25:
+            return
+        idx = idx[np.linspace(0,len(idx)-1,min(96,len(idx)),dtype=int)]
+        angles = scan.angle_min+idx*scan.angle_increment+yaw(laser.rotation)
+        points = np.column_stack((ranges[idx]*np.cos(angles)+laser.translation.x,
+                                  ranges[idx]*np.sin(angles)+laser.translation.y))
+        prior = compose(inverse(self.origin), compose(self.offset, odom))
+        pose = self.fields.track(prior, points)
+        if pose is None:
+            return
+        self.good = time.monotonic()
+        self.offset = compose(compose(self.origin, pose), inverse(odom))
+        msg = TransformStamped()
+        msg.header.frame_id, msg.child_frame_id = 'map','odom'
+        msg.header.stamp = (stamp + Duration(seconds=0.3)).to_msg()
+        msg.transform.translation.x, msg.transform.translation.y = self.offset[:2]
+        msg.transform.rotation.z = math.sin(self.offset[2]/2)
+        msg.transform.rotation.w = math.cos(self.offset[2]/2)
+        self.broadcaster.sendTransform(msg)
+
+
+def main():
+    rclpy.init()
+    node = Tracker()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()

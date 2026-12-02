@@ -107,7 +107,6 @@ class Relocalizer(Node):
         self.publisher = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
         self.auto_pending = True
         self.create_subscription(PoseWithCovarianceStamped, '/initialpose', self.pose_set, 10)
-        self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self.pose_set, 10)
         self.create_service(Trigger, '/relocalize_from_scan', self.request_match)
         self.map = None
         self.odom = None
@@ -233,7 +232,7 @@ class Relocalizer(Node):
         for axis, variance in ((0, 0.04), (7, 0.04), (35, 0.03)):
             msg.pose.covariance[axis] = variance
         self.publisher.publish(msg)
-        self.finish(f'已向 AMCL 发布初始位姿 ({pose.position.x:.2f}, {pose.position.y:.2f})')
+        self.finish(f'已发布跟踪初始位姿 ({pose.position.x:.2f}, {pose.position.y:.2f})')
 
 
 def main():
