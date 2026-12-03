@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from yahboomcar_nav.motion_prediction import clusters, intersects, update
+from yahboomcar_nav.motion_prediction import clusters, first_conflict, update
 
 
 def observe(center):
@@ -31,11 +31,20 @@ def test_crossing(lateral_velocity, conflict):
         assert len(detections) == 1
         tracks = update(tracks, detections, stamp)
     pose = np.r_[robot, 0]
-    assert intersects(tracks, stamp, pose, 0.24, 0) == conflict
-    assert not intersects(tracks, stamp+0.5, pose, 0.24, 0)
+    assert (first_conflict(tracks, stamp, pose, 0.24, 0) is not None) == conflict
+    assert not first_conflict(tracks, stamp+0.5, pose, 0.24, 0)
     if not lateral_velocity:
         assert not tracks[0].moving()
 
 
 def test_scan_seam():
     assert len(observe(np.array([-1.0, 0.]))) == 1
+
+
+@pytest.mark.parametrize('offsets', [[0, .035, -.025, .03, -.03, .03, -.02],
+                                     [0, 0, 0, .09, .09, .09, .09]])
+def test_stationary_centroid_jitter_or_single_jump(offsets):
+    tracks = []
+    for step, offset in enumerate(offsets):
+        tracks = update(tracks, [(np.array([0.35, offset]), 0.1)], step*0.08)
+        assert not any(track.moving() for track in tracks)

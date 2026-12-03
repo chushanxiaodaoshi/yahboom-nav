@@ -12,7 +12,7 @@ from sensor_msgs.msg import LaserScan
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker
 
-from .motion_prediction import HORIZON, clusters, intersects, update
+from .motion_prediction import HORIZON, clusters, first_conflict, update
 from .relocalize import yaw
 
 
@@ -24,6 +24,7 @@ class PredictiveYield(Node):
         self.tracks = []
         self.pending = deque(maxlen=12)
         self.last_scan = -math.inf
+        self.reason = None
         self.hold_until = -math.inf
         self.output = self.create_publisher(Twist, '/cmd_vel_predicted', 1)
         self.lines = self.create_publisher(Marker, '/obstacle_predictions', 1)
@@ -72,24 +73,39 @@ class PredictiveYield(Node):
                     marker.points.append(Point(x=float(pos[0]), y=float(pos[1]), z=0.1))
         self.lines.publish(marker)
 
+    def emit(self, cmd, reason, detail=''):
+        if reason != self.reason:
+            self.get_logger().info(f'prediction={reason} {detail}'.rstrip())
+            self.reason = reason
+        self.output.publish(cmd)
+
     def command(self, cmd):
         now = self.get_clock().now().nanoseconds*1e-9
         if not 0 <= now-self.last_scan <= 0.45:
-            self.output.publish(Twist())
+            self.emit(Twist(), 'scan_stale')
             return
         try:
             tf = self.buffer.lookup_transform('odom', 'base_footprint', Time())
         except TransformException:
-            self.output.publish(Twist())
+            self.emit(Twist(), 'tf_unavailable')
             return
         if abs(now-Time.from_msg(tf.header.stamp).nanoseconds*1e-9) > 0.45:
-            self.output.publish(Twist())
+            self.emit(Twist(), 'tf_stale')
             return
         t = tf.transform
         pose = np.array([t.translation.x, t.translation.y, yaw(t.rotation)])
-        if intersects(self.tracks, now, pose, cmd.linear.x, cmd.angular.z):
+        conflict = first_conflict(self.tracks, now, pose, cmd.linear.x, cmd.angular.z)
+        if conflict is not None:
             self.hold_until = now+0.25
-        self.output.publish(Twist() if now < self.hold_until else cmd)
+            x, y = conflict.position
+            vx, vy = conflict.velocity
+            self.emit(Twist(), 'conflict', f'track_birth={conflict.first_seen:.6f} '
+                      f'odom_xy=({x:.2f},{y:.2f}) velocity=({vx:.2f},{vy:.2f})')
+        elif now < self.hold_until:
+            self.emit(Twist(), 'hold')
+        else:
+            self.emit(cmd, 'pass')
+
 
 
 def main():

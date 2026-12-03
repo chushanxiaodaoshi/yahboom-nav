@@ -39,7 +39,7 @@ class Watch(Node):
         self.samples['tracks'] = (time.monotonic(), str(len(msg.points)//2))
 
     def event(self, msg):
-        if msg.name == 'collision_monitor' or (msg.level >= 30 and
+        if msg.name in ('collision_monitor', 'predictive_yield') or (msg.level >= 30 and
                 msg.name in ('controller_server', 'bt_navigator', 'planner_server')):
             self.write(f'{msg.name} {msg.msg}')
 

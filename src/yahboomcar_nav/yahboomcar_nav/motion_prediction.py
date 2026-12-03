@@ -1,5 +1,6 @@
 """Compact lidar clusters, constant-velocity tracking and differential-drive prediction."""
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 import math
 
 import numpy as np
@@ -38,11 +39,39 @@ class Track:
     radius: float
     stamp: float
     first_seen: float
-    observations: int = 1
+    history: deque = field(default_factory=deque)
+    confirmed: bool = False
+
+    def __post_init__(self):
+        self.history.append((self.stamp, self.position))
+
+    def observe(self, center, radius, stamp):
+        self.position, self.radius, self.stamp = center, radius, stamp
+        self.history.append((stamp, center))
+        while self.history[0][0] < stamp-0.65:
+            self.history.popleft()
+        self.confirmed = False
+        if len(self.history) < 4 or stamp-self.history[0][0] < 0.28:
+            return
+        times = np.array([t for t, _ in self.history])
+        points = np.array([p for _, p in self.history])
+        times -= times.mean()
+        self.velocity = (times @ points) / (times @ times)
+        speed = np.linalg.norm(self.velocity)
+        if not 0.12 <= speed <= 2.0:
+            return
+        # Require sustained progress in both halves of the recent window.
+        # One jump when a wall edge changes shape cannot establish motion.
+        direction = self.velocity / speed
+        middle = np.argmin(abs(times))
+        along = (points-points[0]) @ direction
+        residual = points-points.mean(axis=0)-times[:, None]*self.velocity
+        self.confirmed = (along[-1] >= 0.07 and along[middle] >= 0.02
+                          and along[-1]-along[middle] >= 0.02
+                          and np.sqrt(np.mean(np.sum(residual**2, axis=1))) <= 0.035)
 
     def moving(self):
-        return (self.observations >= 3 and self.stamp-self.first_seen >= 0.18
-                and 0.12 <= np.linalg.norm(self.velocity) <= 2.0)
+        return self.confirmed
 
 
 def update(tracks, detections, stamp):
@@ -61,10 +90,7 @@ def update(tracks, detections, stamp):
             continue
         track = tracks[i]
         center, radius = detections[j]
-        measured = (center-track.position)/(stamp-track.stamp)
-        track.velocity = 0.5*(track.velocity+measured)
-        track.position, track.radius, track.stamp = center, radius, stamp
-        track.observations += 1
+        track.observe(center, radius, stamp)
         used_tracks.add(i)
         used_centers.add(j)
     tracks.extend(Track(p, np.zeros(2), r, stamp, stamp)
@@ -75,7 +101,7 @@ def update(tracks, detections, stamp):
 HORIZON = 1.5
 
 
-def intersects(tracks, now, pose, speed, turn):
+def first_conflict(tracks, now, pose, speed, turn):
     times = np.linspace(0, HORIZON, 16)
     # Exact constant-twist arc, including straight travel and reverse.
     half_angle = turn*times/2
@@ -88,5 +114,5 @@ def intersects(tracks, now, pose, speed, turn):
             future = track.position + (age+times[:, None])*track.velocity
             # Chassis half-diagonal plus clearance for lidar centroid error.
             if np.any(np.linalg.norm(path-future, axis=1) <= 0.23+track.radius):
-                return True
-    return False
+                return track
+    return None
