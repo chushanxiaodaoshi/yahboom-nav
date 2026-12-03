@@ -40,6 +40,10 @@ def generate_launch_description():
                 # Avoid counting wheel-integrated pose and wheel twist twice.
                 'odom0_config': [False] * 6 + [True, False, False, False, False, True] + [False] * 3,
                 'imu0_config': [False] * 11 + [True] + [False] * 3,
+                # The upstream 1.542 gate rejected wheel twist at turn onset
+                # and reversal. 20.0 was the smallest tested gate that
+                # tracked all four recorded turns and settled at each stop.
+                'odom0_twist_rejection_threshold': 20.0,
             },
         ],
     )
