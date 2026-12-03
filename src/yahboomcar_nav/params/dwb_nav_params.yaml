@@ -146,8 +146,9 @@ controller_server:
       rotate_to_heading_min_angle: 0.2617993877991494  # 15 degrees
       rotate_to_heading_angular_vel: 0.85
       max_angular_accel: 3.2
-      use_rotate_to_heading: true
-      allow_reversing: false
+      # HeadingController handles rotation for either travel direction.
+      use_rotate_to_heading: false
+      allow_reversing: true
       use_collision_detection: true
       inflation_cost_scaling_factor: 5.0
       regulated_linear_scaling_min_speed: 0.04

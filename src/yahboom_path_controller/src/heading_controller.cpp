@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include "travel_direction.hpp"
 #include "nav2_core/exceptions.hpp"
 #include "nav2_regulated_pure_pursuit_controller/regulated_pure_pursuit_controller.hpp"
 #include "pluginlib/class_list_macros.hpp"
@@ -28,7 +29,8 @@ public:
     carrot_pub_->publish(createCarrotMsg(carrot));
     const auto & point = carrot.pose.position;
     const double distance = std::hypot(point.x, point.y);
-    const double heading = std::atan2(point.y, point.x);
+    const auto travel = selectTravelDirection(point.x, point.y, allow_reversing_);
+    const double heading = travel.heading_error;
     const auto & end = path.poses.back().pose;
     double forward = 0.0;
     double turn = 0.0;
@@ -38,6 +40,7 @@ public:
       rotateToHeading(forward, turn, heading, velocity);
     } else {
       const double curvature = distance > 1e-4 ? 2.0 * point.y / (distance * distance) : 0.0;
+      // Regulate a speed magnitude before applying the chosen direction.
       double sign = 1.0;
       forward = desired_linear_vel_;
       applyConstraints(curvature, velocity, costAtPose(pose.pose.position.x, pose.pose.position.y),
@@ -46,6 +49,7 @@ public:
       forward = std::min(forward, desired_linear_vel_ *
         std::cos(half_pi * heading / rotate_to_heading_min_angle_));
       // Keep correcting heading even when the cosine envelope approaches zero.
+      forward *= travel.sign;
       const double steering = std::max(std::abs(forward * curvature),
         rotate_to_heading_angular_vel_ * std::abs(heading) / rotate_to_heading_min_angle_);
       turn = std::copysign(std::min(steering, rotate_to_heading_angular_vel_), heading);
