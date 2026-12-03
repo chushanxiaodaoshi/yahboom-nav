@@ -11,7 +11,7 @@ from rclpy.time import Time
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped, Twist
-from nav_msgs.msg import OccupancyGrid
+from nav_msgs.msg import OccupancyGrid, Odometry
 from sensor_msgs.msg import LaserScan, PointCloud2
 from sensor_msgs_py.point_cloud2 import create_cloud_xyz32
 from std_msgs.msg import Header
@@ -62,6 +62,39 @@ class Fields:
         return p if np.mean(distances(p, *self.levels[-1]) < 0.14) >= 0.55 else None
 
 
+class TurnHold:
+    # Use the last accepted map correction while odometry reports rotation.
+    def __init__(self):
+        self.reset()
+        self.odom_time = self.scan_time = -math.inf
+
+    def reset(self):
+        self.pending = False
+        self.started = self.last_turn = -math.inf
+        self.trusted = False
+
+    def observe_odom(self, speed, stamp, now, localized):
+        if not (math.isfinite(speed) and now - 0.4 <= stamp <= now + 0.05):
+            return
+        if stamp <= self.odom_time:
+            return
+        self.odom_time = stamp
+        if abs(speed) >= 0.15:
+            if not self.pending:
+                self.started = now
+                self.trusted = localized
+            self.last_turn = stamp
+            self.pending = True
+
+    def ready_to_match(self, scan_stamp, now):
+        return (not self.pending or
+                (now - self.odom_time < 0.4 and scan_stamp >= self.last_turn + 0.18))
+
+    def can_carry(self, now):
+        return (self.pending and self.trusted and now - self.started <= 12.0
+                and now - self.odom_time < 0.4 and now - self.scan_time < 0.4)
+
+
 class Tracker(Node):
     def __init__(self):
         super().__init__('field_tracker')
@@ -70,6 +103,8 @@ class Tracker(Node):
         self.broadcaster = TransformBroadcaster(self)
         self.fields = self.offset = self.scan = self.seed = None
         self.good = -math.inf
+        self.turn = TurnHold()
+        self.last_tf_ns = -1
         self.scan_period = self.declare_parameter('legacy_scan_period', 0.0).value
         self.scan_end_index = self.declare_parameter('legacy_scan_end_index', 0).value
         self.scan_end_delay = self.declare_parameter('legacy_scan_end_delay', 0.0).value
@@ -84,12 +119,33 @@ class Tracker(Node):
         self.create_subscription(LaserScan, '/scan_nav', self.receive_scan, qos_profile_sensor_data)
         self.output = self.create_publisher(Twist, '/cmd_vel_checked_input', 1)
         self.create_subscription(Twist, '/cmd_vel_localized_input', self.command, 1)
-        self.create_timer(0.05, self.tick)
+        self.create_subscription(Odometry, '/odom', self.receive_odom, qos_profile_sensor_data)
+        self.create_timer(0.05, self.update)
 
     def command(self, msg):
-        self.output.publish(msg if time.monotonic()-self.good < 0.6 else Twist())
+        if self.turn.pending:
+            allowed = msg.angular.z != 0.0 and msg.linear.x == 0.0 and self.can_carry()
+        else:
+            allowed = self.localized()
+        self.output.publish(msg if allowed else Twist())
+
+    def localized(self):
+        return time.monotonic() - self.good < 0.6
+
+    def can_carry(self):
+        return (self.offset is not None and math.isfinite(self.good)
+                and self.turn.can_carry(self.get_clock().now().nanoseconds * 1e-9))
+
+    def receive_odom(self, msg):
+        stamp = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
+        now = self.get_clock().now().nanoseconds * 1e-9
+        self.turn.observe_odom(msg.twist.twist.angular.z, stamp, now, self.localized())
 
     def receive_scan(self, msg):
+        stamp = Time.from_msg(msg.header.stamp).nanoseconds * 1e-9
+        now = self.get_clock().now().nanoseconds * 1e-9
+        if now - 0.4 <= stamp <= now + 0.05 and msg.ranges:
+            self.turn.scan_time = max(self.turn.scan_time, stamp)
         if self.scan is None:
             self.scan = msg
 
@@ -99,20 +155,27 @@ class Tracker(Node):
         self.fields = Fields(np.asarray(msg.data).reshape(msg.info.height,msg.info.width),
                              msg.info.resolution)
         self.offset = None
+        self.turn.reset()
         self.good = -math.inf
 
     def set_seed(self, msg):
         if msg.header.frame_id == 'map':
             p = msg.pose.pose
             self.seed = [p.position.x, p.position.y, yaw(p.orientation)]
+            self.turn.reset()
             self.good = -math.inf
 
     def odom_at(self, stamp):
         t = self.buffer.lookup_transform('odom', 'base_footprint', stamp).transform
         return np.array([t.translation.x, t.translation.y, yaw(t.rotation)])
 
+    def update(self):
+        self.tick()
+        if self.can_carry():
+            self.publish_offset(self.get_clock().now())
+
     def tick(self):
-        if time.monotonic()-self.good >= 0.6:
+        if not self.can_carry() and (self.turn.pending or not self.localized()):
             self.output.publish(Twist())
         scan = self.scan
         if scan is None or self.fields is None or (self.offset is None and self.seed is None):
@@ -121,6 +184,9 @@ class Tracker(Node):
         stamp = Time.from_msg(scan.header.stamp)
         now = self.get_clock().now()
         if abs((now-stamp).nanoseconds) > 400_000_000:
+            self.scan = None
+            return
+        if not self.turn.ready_to_match(stamp.nanoseconds * 1e-9, now.nanoseconds * 1e-9):
             self.scan = None
             return
         ranges = np.asarray(scan.ranges)
@@ -182,9 +248,17 @@ class Tracker(Node):
             return
         self.good = time.monotonic()
         self.offset = compose(compose(self.origin, pose), inverse(odom))
+        self.publish_offset(now if self.turn.pending else reference_stamp)
+        self.turn.reset()
+
+    def publish_offset(self, reference_stamp):
+        stamp = reference_stamp + Duration(seconds=0.3)
+        if stamp.nanoseconds <= self.last_tf_ns:
+            return
+        self.last_tf_ns = stamp.nanoseconds
         msg = TransformStamped()
         msg.header.frame_id, msg.child_frame_id = 'map','odom'
-        msg.header.stamp = (reference_stamp + Duration(seconds=0.3)).to_msg()
+        msg.header.stamp = stamp.to_msg()
         msg.transform.translation.x, msg.transform.translation.y = self.offset[:2]
         msg.transform.rotation.z = math.sin(self.offset[2]/2)
         msg.transform.rotation.w = math.cos(self.offset[2]/2)

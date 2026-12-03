@@ -143,8 +143,8 @@ controller_server:
       lookahead_dist: 0.25
       use_velocity_scaled_lookahead_dist: false
       use_interpolation: true
-      rotate_to_heading_min_angle: 0.08726646259971647  # 5 degrees
-      rotate_to_heading_angular_vel: 0.5  # rad/s
+      rotate_to_heading_min_angle: 0.2617993877991494  # 15 degrees
+      rotate_to_heading_angular_vel: 0.45  # rad/s
       yaw_kp: 2.5
       yaw_ki: 0.05
       yaw_kd: 0.12
@@ -291,7 +291,7 @@ behavior_server:
     transform_tolerance: 0.1
     use_sim_time: False
     simulate_ahead_time: 2.0
-    max_rotational_vel: 1.0
+    max_rotational_vel: 0.45
     min_rotational_vel: 0.4
     rotational_acc_lim: 3.2
 
