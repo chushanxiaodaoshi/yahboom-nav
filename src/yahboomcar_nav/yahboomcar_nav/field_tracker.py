@@ -12,9 +12,12 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped, Twist
 from nav_msgs.msg import OccupancyGrid
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import LaserScan, PointCloud2
+from sensor_msgs_py.point_cloud2 import create_cloud_xyz32
+from std_msgs.msg import Header
 from tf2_ros import Buffer, TransformBroadcaster, TransformListener, TransformException
 from .relocalize import yaw
+from .scan_deskew import beam_offsets, compensate
 
 
 def compose(a, b):
@@ -67,6 +70,14 @@ class Tracker(Node):
         self.broadcaster = TransformBroadcaster(self)
         self.fields = self.offset = self.scan = self.seed = None
         self.good = -math.inf
+        self.scan_period = self.declare_parameter('legacy_scan_period', 0.0).value
+        self.scan_end_index = self.declare_parameter('legacy_scan_end_index', 0).value
+        self.scan_end_delay = self.declare_parameter('legacy_scan_end_delay', 0.0).value
+        if not (0 <= self.scan_period <= 0.30 and 0 <= self.scan_end_delay <= 0.05
+                and 0 <= self.scan_end_index < 360):
+            raise ValueError('Invalid legacy scan timing parameters')
+        self.raw_cloud = self.create_publisher(PointCloud2, '/scan_tracking_raw', 5)
+        self.corrected_cloud = self.create_publisher(PointCloud2, '/scan_deskewed', 5)
         self.create_subscription(OccupancyGrid, '/map', self.set_map,
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_subscription(PoseWithCovarianceStamped, '/initialpose', self.set_seed, 10)
@@ -96,6 +107,10 @@ class Tracker(Node):
             self.seed = [p.position.x, p.position.y, yaw(p.orientation)]
             self.good = -math.inf
 
+    def odom_at(self, stamp):
+        t = self.buffer.lookup_transform('odom', 'base_footprint', stamp).transform
+        return np.array([t.translation.x, t.translation.y, yaw(t.rotation)])
+
     def tick(self):
         if time.monotonic()-self.good >= 0.6:
             self.output.publish(Twist())
@@ -108,25 +123,46 @@ class Tracker(Node):
         if abs((now-stamp).nanoseconds) > 400_000_000:
             self.scan = None
             return
+        ranges = np.asarray(scan.ranges)
+        idx = np.flatnonzero(np.isfinite(ranges) & (ranges >= scan.range_min) &
+                             (ranges <= min(6., scan.range_max)))
+        if len(idx) < 25:
+            self.scan = None
+            return
+        offsets = beam_offsets(idx, len(ranges), scan.time_increment,
+                               self.scan_period, self.scan_end_index, self.scan_end_delay)
+        first, last = float(offsets.min()), float(offsets.max())
+        reference = (first + last) / 2
+        reference_stamp = stamp + Duration(seconds=reference)
         try:
-            t = self.buffer.lookup_transform('odom', 'base_footprint', stamp).transform
-            laser = self.buffer.lookup_transform('base_footprint', scan.header.frame_id, stamp).transform
+            laser = self.buffer.lookup_transform(
+                'base_footprint', scan.header.frame_id, reference_stamp).transform
+            odom = self.odom_at(reference_stamp)
+            if first != last:
+                knots = np.linspace(first, last, math.ceil((last - first) / 0.025) + 1)
+                poses = np.array([self.odom_at(stamp + Duration(seconds=float(t)))
+                                  for t in knots])
+            else:
+                self.get_logger().warning(
+                    'No beam timing; using uncompensated scans',
+                    throttle_duration_sec=10.)
         except TransformException:
+            # The EKF may not have reached the end of the scan yet.
             return
         self.scan = None
-        odom = [t.translation.x,t.translation.y,yaw(t.rotation)]
         if self.seed is not None:
             self.offset = compose(self.seed, inverse(odom))
             self.seed = None
-        ranges = np.asarray(scan.ranges)
-        idx = np.flatnonzero(np.isfinite(ranges) & (ranges >= scan.range_min) &
-                             (ranges <= min(6.,scan.range_max)))
-        if len(idx) < 25:
-            return
-        idx = idx[np.linspace(0,len(idx)-1,min(96,len(idx)),dtype=int)]
-        angles = scan.angle_min+idx*scan.angle_increment+yaw(laser.rotation)
-        points = np.column_stack((ranges[idx]*np.cos(angles)+laser.translation.x,
-                                  ranges[idx]*np.sin(angles)+laser.translation.y))
+        angles = scan.angle_min + idx * scan.angle_increment + yaw(laser.rotation)
+        raw = np.column_stack((ranges[idx] * np.cos(angles) + laser.translation.x,
+                               ranges[idx] * np.sin(angles) + laser.translation.y))
+        points = compensate(raw, offsets, knots, poses, odom) if first != last else raw
+        header = Header(stamp=reference_stamp.to_msg(), frame_id='base_footprint')
+        for publisher, cloud in ((self.raw_cloud, raw), (self.corrected_cloud, points)):
+            if publisher.get_subscription_count():
+                publisher.publish(create_cloud_xyz32(
+                    header, np.column_stack((cloud, np.full(len(cloud), laser.translation.z)))))
+        points = points[np.linspace(0, len(points) - 1, min(96, len(points)), dtype=int)]
         prior = compose(inverse(self.origin), compose(self.offset, odom))
         # Bad sensor geometry or a failed least-squares step invalidates this
         # scan. Keep the node alive to process a fresh observation.
@@ -148,7 +184,7 @@ class Tracker(Node):
         self.offset = compose(compose(self.origin, pose), inverse(odom))
         msg = TransformStamped()
         msg.header.frame_id, msg.child_frame_id = 'map','odom'
-        msg.header.stamp = (stamp + Duration(seconds=0.3)).to_msg()
+        msg.header.stamp = (reference_stamp + Duration(seconds=0.3)).to_msg()
         msg.transform.translation.x, msg.transform.translation.y = self.offset[:2]
         msg.transform.rotation.z = math.sin(self.offset[2]/2)
         msg.transform.rotation.w = math.cos(self.offset[2]/2)

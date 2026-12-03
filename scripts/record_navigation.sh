@@ -18,6 +18,8 @@ mkdir -p "${run_dir}"
 
 topics=(
     /scan
+    /scan_tracking_raw
+    /scan_deskewed
     /odom_raw
     /odom
     /imu

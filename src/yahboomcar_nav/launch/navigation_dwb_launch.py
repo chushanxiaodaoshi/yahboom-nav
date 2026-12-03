@@ -8,6 +8,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from nav2_common.launch import RewrittenYaml
 
 def generate_launch_description():
@@ -35,7 +36,17 @@ def generate_launch_description():
         ('nav2_bt_navigator', 'bt_navigator', []),
     ]
 
+    scan_timing = {
+        'legacy_scan_period': (0.0, float),
+        'legacy_scan_end_index': (0, int),
+        'legacy_scan_end_delay': (0.0, float),
+    }
+    tracker_params = {name: ParameterValue(LaunchConfiguration(name), value_type=kind)
+                      for name, (_, kind) in scan_timing.items()}
+
     return LaunchDescription([
+        *[DeclareLaunchArgument(name, default_value=str(default))
+          for name, (default, _) in scan_timing.items()],
         DeclareLaunchArgument('dynamic_prediction', default_value='false', choices=['false', 'true']),
         DeclareLaunchArgument('use_sim_time', default_value=use_sim_time,
                               description='Use simulation (Gazebo) clock if true'),
@@ -61,7 +72,7 @@ def generate_launch_description():
              parameters=[{'use_sim_time': use_sim_time}]),
         Node(package='yahboomcar_nav', executable='field_tracker', output='both',
              on_exit=[EmitEvent(event=Shutdown(reason='Field tracker exited'))],
-             parameters=[{'use_sim_time': use_sim_time}]),
+             parameters=[{'use_sim_time': use_sim_time}, tracker_params]),
         *[Node(package=package, executable=executable, name=executable,
                output='screen', parameters=[configured_params, {'use_sim_time': use_sim_time}],
                remappings=remappings) for package, executable, remappings in nav_nodes],

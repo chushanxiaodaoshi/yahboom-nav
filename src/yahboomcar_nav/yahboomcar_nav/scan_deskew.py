@@ -1,0 +1,27 @@
+"""Planar motion compensation for a scan using time-indexed odometry."""
+import numpy as np
+
+
+def beam_offsets(index, count, increment, period, end_index, end_delay):
+    """Return acquisition times relative to the message stamp, in seconds."""
+    if np.isfinite(increment) and 0 < increment <= 0.35 / max(1, count - 1):
+        return index * increment
+    if period > 0 and end_index < count:
+        # The MS200 sample publishes increasing ROS angles in reverse
+        # hardware order. Include the wrap at the acquisition seam.
+        return -end_delay - ((index - end_index) % count) * (period / count)
+    return np.zeros(len(index))
+
+
+def compensate(points, times, knots, poses, reference):
+    """Express beam endpoints in the base frame at the reference pose."""
+    x = np.interp(times, knots, poses[:, 0])
+    y = np.interp(times, knots, poses[:, 1])
+    yaw = np.interp(times, knots, np.unwrap(poses[:, 2]))
+    c, s = np.cos(yaw - reference[2]), np.sin(yaw - reference[2])
+    dx, dy = x - reference[0], y - reference[1]
+    cr, sr = np.cos(reference[2]), np.sin(reference[2])
+    return np.column_stack((
+        c * points[:, 0] - s * points[:, 1] + cr * dx + sr * dy,
+        s * points[:, 0] + c * points[:, 1] - sr * dx + cr * dy,
+    ))

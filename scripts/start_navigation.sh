@@ -39,4 +39,7 @@ map_dir="$(mktemp -d)"
 trap 'stop_robot; rm -f -- "${map_dir}/navigation.yaml" "${map_dir}/navigation.pgm"; rmdir -- "${map_dir}"' EXIT
 python3 "${script_dir}/clean_map.py" "${map_path}" "${map_dir}/navigation.yaml"
 ros2 launch yahboomcar_nav navigation_all_launch.py maps:="${map_dir}/navigation.yaml" \
-    dynamic_prediction:="${DYNAMIC_PREDICTION:-false}"
+    dynamic_prediction:="${DYNAMIC_PREDICTION:-false}" \
+    legacy_scan_period:="${LEGACY_SCAN_PERIOD:-0.0}" \
+    legacy_scan_end_index:="${LEGACY_SCAN_END_INDEX:-0}" \
+    legacy_scan_end_delay:="${LEGACY_SCAN_END_DELAY:-0.0}"

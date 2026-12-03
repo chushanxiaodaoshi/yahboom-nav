@@ -22,12 +22,21 @@ def include(package_name, launch_file, arguments=None):
 
 def generate_launch_description():
     maps = LaunchConfiguration('maps')
+    scan_timing = {
+        'legacy_scan_period': '0.0',
+        'legacy_scan_end_index': '0',
+        'legacy_scan_end_delay': '0.0',
+    }
+    navigation_args = {'maps': maps}
+    navigation_args.update({name: LaunchConfiguration(name) for name in scan_timing})
     return LaunchDescription([
         DeclareLaunchArgument(
             'maps',
             description='Absolute path to the occupancy-grid YAML map',
         ),
+        *[DeclareLaunchArgument(name, default_value=default)
+          for name, default in scan_timing.items()],
         include('yahboomcar_bringup', 'yahboomcar_bringup_launch.py'),
-        include('yahboomcar_nav', 'navigation_dwb_launch.py', {'maps': maps}),
+        include('yahboomcar_nav', 'navigation_dwb_launch.py', navigation_args),
         include('yahboomcar_nav', 'display_launch.py'),
     ])
