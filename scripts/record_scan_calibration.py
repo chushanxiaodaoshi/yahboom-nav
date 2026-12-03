@@ -17,7 +17,7 @@ from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import Imu, LaserScan
 from std_msgs.msg import String
 from tf2_msgs.msg import TFMessage
-from tf2_ros import StaticTransformBroadcaster
+from tf2_ros import StaticTransformBroadcaster, TransformException
 
 from yahboomcar_nav.motion_guard import MotionGuard
 from yahboomcar_nav.scan_filter import ScanFilter
@@ -109,21 +109,66 @@ def wait_seconds(executor, node, duration):
         spin_for(executor, 0.05)
 
 
+def guard_ready(node, guard):
+    now = guard.get_clock().now().nanoseconds * 1e-9
+    if not node.fresh() or not 0 <= now - guard.scan_time <= guard.cfg['source_timeout']:
+        return False
+    try:
+        latest = guard.buffer.lookup_transform('odom', 'base_footprint', rclpy.time.Time())
+    except TransformException:
+        return False
+    stamp = rclpy.time.Time.from_msg(latest.header.stamp).nanoseconds * 1e-9
+    return abs(now - stamp) <= guard.cfg['source_timeout']
+
+
+def await_recovery(executor, node, guard):
+    print('传感器或 TF 暂停，已停车，等待恢复', flush=True)
+    deadline = time.monotonic() + 3.0
+    stable_since = None
+    while time.monotonic() < deadline:
+        if node.count_publishers('/cmd_vel') != 1:
+            raise RuntimeError('/cmd_vel 出现其它发布者')
+        node.send(0.0)
+        spin_for(executor, 0.05)
+        now = time.monotonic()
+        if guard_ready(node, guard):
+            if stable_since is None:
+                stable_since = now
+            elif now - stable_since >= 0.5:
+                print('数据已恢复，续转剩余角度', flush=True)
+                return
+        else:
+            stable_since = None
+    raise RuntimeError('停车后 3 秒内传感器或 TF 未稳定恢复')
+
+
 def turn(executor, node, guard, label, rate):
     node.phase(label)
     start = last = time.monotonic()
+    deadline = start + TURN / abs(rate) + 2.5
     angle = 0.0
+    recoveries = 0
     while angle < TURN:
         now = time.monotonic()
-        if not node.fresh():
-            raise RuntimeError('雷达、里程计或 IMU 数据中断')
-        if now - start > TURN / abs(rate) + 2.5:
+        if node.count_publishers('/cmd_vel') != 1:
+            raise RuntimeError('/cmd_vel 出现其它发布者')
+        if guard.reason == 'rotate_stop':
+            raise RuntimeError('转向被近场停车保护中止')
+        blocked = guard.reason in ('scan_stale', 'tf_unavailable', 'tf_stale')
+        if not node.fresh() or blocked:
+            node.send(0.0)
+            if recoveries >= 2:
+                raise RuntimeError('本段已两次暂停，传感器或 TF 再次中断')
+            recoveries += 1
+            await_recovery(executor, node, guard)
+            last = start = time.monotonic()
+            deadline += last - now
+            continue
+        if now > deadline:
             raise RuntimeError(f'在规定时间内未完成转向，轮速累计 {math.degrees(angle):.1f}°')
         if now - start > 0.4 and (guard.reason != 'clear'
                                   or node.output_rate * rate <= 0):
             raise RuntimeError(f'转向被停车保护中止 ({guard.reason})')
-        if node.count_publishers('/cmd_vel') != 1:
-            raise RuntimeError('/cmd_vel 出现其它发布者')
         if not math.isfinite(node.wheel_yaw_rate):
             raise RuntimeError('轮式里程计角速度无效')
         angle += math.copysign(1.0, rate) * node.wheel_yaw_rate * (now - last)
