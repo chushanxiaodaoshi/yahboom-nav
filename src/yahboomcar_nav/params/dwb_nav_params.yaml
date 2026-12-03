@@ -144,7 +144,7 @@ controller_server:
       use_velocity_scaled_lookahead_dist: false
       use_interpolation: true
       rotate_to_heading_min_angle: 0.08726646259971647  # 5 degrees
-      rotate_to_heading_angular_vel: 0.55  # rad/s, verified with on-robot yaw steps
+      rotate_to_heading_angular_vel: 1.5707963267948966  # 90 degrees/s
       yaw_kp: 2.5
       yaw_ki: 0.05
       yaw_kd: 0.12
