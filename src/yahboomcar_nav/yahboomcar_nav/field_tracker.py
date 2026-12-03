@@ -42,14 +42,16 @@ class Fields:
             coordinates = np.array([p[1]+s*x+c*y, p[0]+c*x-s*y]) / (self.res*scale)-0.5
             return map_coordinates(field, coordinates, order=1, mode='constant', cval=1.)
 
-        p = prior.copy()
+        delta = np.zeros(3)
         bound = np.array([0.14, 0.14, 0.14])
         for field, scale in self.levels:
             def residual(delta):
                 return np.r_[distances(prior+delta, field, scale), 2.0*delta]
-            fit = least_squares(residual, p-prior, bounds=(-bound, bound),
+            fit = least_squares(residual, delta, bounds=(-bound, bound),
                                 loss='soft_l1', f_scale=0.08, max_nfev=12)
-            p = prior + fit.x
+            # Carry the bounded solution directly into the finer level.
+            delta = fit.x
+        p = prior + delta
         col, row = np.floor(p[:2]/self.res).astype(int)
         if not (0 <= row < self.grid.shape[0] and 0 <= col < self.grid.shape[1]
                 and self.grid[row, col] == 0):
