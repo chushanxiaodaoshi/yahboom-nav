@@ -4,7 +4,8 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.conditions import IfCondition
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from nav2_common.launch import RewrittenYaml
 
@@ -17,9 +18,13 @@ def generate_launch_description():
     map_yaml_path = LaunchConfiguration('maps')
     nav2_param_path = LaunchConfiguration('params_file', default=os.path.join(
         package_path, 'params', 'dwb_nav_params.yaml'))
+    prediction = LaunchConfiguration('dynamic_prediction')
+    monitor_input = PythonExpression([
+        "'cmd_vel_predicted' if '", prediction, "' == 'true' else 'cmd_vel_checked_input'"
+    ])
     configured_params = RewrittenYaml(
         source_file=nav2_param_path, root_key='',
-        param_rewrites={'default_nav_to_pose_bt_xml': os.path.join(
+        param_rewrites={'cmd_vel_in_topic': monitor_input, 'default_nav_to_pose_bt_xml': os.path.join(
             package_path, 'params', 'navigate_fast.xml')}, convert_types=True)
 
     nav_nodes = [
@@ -33,6 +38,7 @@ def generate_launch_description():
     ]
 
     return LaunchDescription([
+        DeclareLaunchArgument('dynamic_prediction', default_value='false', choices=['false', 'true']),
         DeclareLaunchArgument('use_sim_time', default_value=use_sim_time,
                               description='Use simulation (Gazebo) clock if true'),
         DeclareLaunchArgument('namespece', default_value=namespece,
@@ -50,6 +56,7 @@ def generate_launch_description():
              parameters=[{'autostart': True, 'node_names': ['map_server'],
                           'use_sim_time': use_sim_time}]),
         Node(package='yahboomcar_nav', executable='predictive_yield', output='screen',
+             condition=IfCondition(prediction),
              parameters=[{'use_sim_time': use_sim_time}]),
         Node(package='yahboomcar_nav', executable='field_tracker', output='screen',
              parameters=[{'use_sim_time': use_sim_time}]),

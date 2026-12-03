@@ -38,4 +38,5 @@ echo "Keep the car stationary for startup scan matching. If ambiguous, use RViz 
 map_dir="$(mktemp -d)"
 trap 'stop_robot; rm -f -- "${map_dir}/navigation.yaml" "${map_dir}/navigation.pgm"; rmdir -- "${map_dir}"' EXIT
 python3 "${script_dir}/clean_map.py" "${map_path}" "${map_dir}/navigation.yaml"
-ros2 launch yahboomcar_nav navigation_all_launch.py maps:="${map_dir}/navigation.yaml"
+ros2 launch yahboomcar_nav navigation_all_launch.py maps:="${map_dir}/navigation.yaml" \
+    dynamic_prediction:="${DYNAMIC_PREDICTION:-false}"

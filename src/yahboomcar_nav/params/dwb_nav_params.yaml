@@ -329,22 +329,24 @@ collision_monitor:
   ros__parameters:
     base_frame_id: base_footprint
     odom_frame_id: odom
-    cmd_vel_in_topic: cmd_vel_predicted
+    cmd_vel_in_topic: cmd_vel_checked_input
     cmd_vel_out_topic: cmd_vel
     source_timeout: 0.5
     stop_pub_timeout: 2.0
     transform_tolerance: 0.2
     polygons: ["StopZone", "SlowZone"]
+    # Humble triggers when count > max_points: 4 means five or more returns.
+    # Rear boundary coincides with the rear of the 0.30 m chassis.
     StopZone:
       type: polygon
-      points: [0.27, 0.17, 0.27, -0.17, -0.24, -0.17, -0.24, 0.17]
+      points: [0.20, 0.11, 0.20, -0.11, -0.15, -0.11, -0.15, 0.11]
       action_type: stop
-      max_points: 2
+      max_points: 4
     SlowZone:
       type: polygon
-      points: [0.42, 0.22, 0.42, -0.22, -0.31, -0.22, -0.31, 0.22]
+      points: [0.25, 0.13, 0.25, -0.13, -0.15, -0.13, -0.15, 0.13]
       action_type: slowdown
-      max_points: 2
+      max_points: 4
       slowdown_ratio: 0.4
     observation_sources: ["scan"]
     scan:
