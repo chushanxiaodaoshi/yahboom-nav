@@ -126,7 +126,20 @@ class Tracker(Node):
         points = np.column_stack((ranges[idx]*np.cos(angles)+laser.translation.x,
                                   ranges[idx]*np.sin(angles)+laser.translation.y))
         prior = compose(inverse(self.origin), compose(self.offset, odom))
-        pose = self.fields.track(prior, points)
+        # Bad sensor geometry or a failed least-squares step invalidates this
+        # scan. Keep the node alive to process a fresh observation.
+        if not (np.isfinite(prior).all() and np.isfinite(points).all()):
+            self.good = -math.inf
+            self.output.publish(Twist())
+            self.get_logger().warning('Nonfinite scan geometry or odometry', throttle_duration_sec=2.)
+            return
+        try:
+            pose = self.fields.track(prior, points)
+        except (ValueError, FloatingPointError, np.linalg.LinAlgError) as exc:
+            self.good = -math.inf
+            self.output.publish(Twist())
+            self.get_logger().error(f'Scan fitting failed: {exc}', throttle_duration_sec=2.)
+            return
         if pose is None:
             return
         self.good = time.monotonic()

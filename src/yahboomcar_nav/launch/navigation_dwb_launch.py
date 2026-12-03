@@ -1,7 +1,8 @@
 import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, EmitEvent
+from launch.events import Shutdown
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.conditions import IfCondition
@@ -58,7 +59,8 @@ def generate_launch_description():
         Node(package='yahboomcar_nav', executable='predictive_yield', output='screen',
              condition=IfCondition(prediction),
              parameters=[{'use_sim_time': use_sim_time}]),
-        Node(package='yahboomcar_nav', executable='field_tracker', output='screen',
+        Node(package='yahboomcar_nav', executable='field_tracker', output='both',
+             on_exit=[EmitEvent(event=Shutdown(reason='Field tracker exited'))],
              parameters=[{'use_sim_time': use_sim_time}]),
         *[Node(package=package, executable=executable, name=executable,
                output='screen', parameters=[configured_params, {'use_sim_time': use_sim_time}],
