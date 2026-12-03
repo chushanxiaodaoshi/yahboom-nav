@@ -28,6 +28,7 @@ setup(
     license='Proprietary',
     entry_points={
         'console_scripts': [
+            'motion_guard = yahboomcar_nav.motion_guard:main',
             'stop_car = yahboomcar_nav.stop_car:main',
             'scan_filter = yahboomcar_nav.scan_filter:main',
             'relocalize = yahboomcar_nav.relocalize:main',

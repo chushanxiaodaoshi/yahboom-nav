@@ -143,8 +143,11 @@ controller_server:
       lookahead_dist: 0.25
       use_velocity_scaled_lookahead_dist: false
       use_interpolation: true
-      rotate_to_heading_min_angle: 0.2617993877991494  # 15 degrees
-      rotate_to_heading_angular_vel: 0.85
+      rotate_to_heading_min_angle: 0.08726646259971647  # 5 degrees
+      rotate_to_heading_angular_vel: 1.5707963267948966  # 90 degrees/s
+      yaw_kp: 2.5
+      yaw_ki: 0.15
+      yaw_kd: 0.12
       max_angular_accel: 3.2
       # HeadingController handles rotation for either travel direction.
       use_rotate_to_heading: false
@@ -307,45 +310,15 @@ waypoint_follower:
       enabled: True
       waypoint_pause_duration: 200
 
-velocity_smoother:
+motion_guard:
   ros__parameters:
-    use_sim_time: False
-    smoothing_frequency: 20.0
-    scale_velocities: False
-    feedback: "OPEN_LOOP"
-    max_velocity: [0.26, 0.0, 1.0]
-    min_velocity: [-0.26, 0.0, -1.0]
-    max_accel: [2.5, 0.0, 3.2]
-    max_decel: [-2.5, 0.0, -3.2]
-    odom_topic: "odom"
-    odom_duration: 0.1
-    deadband_velocity: [0.0, 0.0, 0.0]
-    velocity_timeout: 1.0
-
-collision_monitor:
-  ros__parameters:
-    base_frame_id: base_footprint
-    odom_frame_id: odom
     cmd_vel_in_topic: cmd_vel_checked_input
-    cmd_vel_out_topic: cmd_vel
+    rotation_margin: 0.01
+    stop_end_margin: 0.05
+    stop_side_margin: 0.01
+    slow_end_margin: 0.10
+    slow_side_margin: 0.03
+    trigger_points: 5
+    slowdown_ratio: 0.4
     source_timeout: 0.5
-    stop_pub_timeout: 2.0
-    transform_tolerance: 0.2
-    polygons: ["StopZone", "SlowZone"]
-    # Humble triggers when count > max_points: 4 means five or more returns.
-    # Rear boundary coincides with the rear of the 0.30 m chassis.
-    StopZone:
-      type: polygon
-      points: [0.20, 0.11, 0.20, -0.11, -0.15, -0.11, -0.15, 0.11]
-      action_type: stop
-      max_points: 4
-    SlowZone:
-      type: polygon
-      points: [0.25, 0.13, 0.25, -0.13, -0.15, -0.13, -0.15, 0.13]
-      action_type: slowdown
-      max_points: 4
-      slowdown_ratio: 0.4
-    observation_sources: ["scan"]
-    scan:
-      type: scan
-      topic: /scan_nav
+    command_timeout: 0.30

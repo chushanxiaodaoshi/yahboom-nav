@@ -29,13 +29,10 @@ def generate_launch_description():
             package_path, 'params', 'navigate_fast.xml')}, convert_types=True)
 
     nav_nodes = [
-        ('nav2_controller', 'controller_server', [('cmd_vel', 'cmd_vel_nav')]),
+        ('nav2_controller', 'controller_server', [('cmd_vel', 'cmd_vel_localized_input')]),
         ('nav2_planner', 'planner_server', []),
-        ('nav2_behaviors', 'behavior_server', [('cmd_vel', 'cmd_vel_nav')]),
+        ('nav2_behaviors', 'behavior_server', [('cmd_vel', 'cmd_vel_localized_input')]),
         ('nav2_bt_navigator', 'bt_navigator', []),
-        ('nav2_velocity_smoother', 'velocity_smoother',
-         [('cmd_vel', 'cmd_vel_nav'), ('cmd_vel_smoothed', 'cmd_vel_localized_input')]),
-        ('nav2_collision_monitor', 'collision_monitor', []),
     ]
 
     return LaunchDescription([
@@ -56,6 +53,9 @@ def generate_launch_description():
              name='lifecycle_manager_localization',
              parameters=[{'autostart': True, 'node_names': ['map_server'],
                           'use_sim_time': use_sim_time}]),
+        Node(package='yahboomcar_nav', executable='motion_guard', output='both',
+             parameters=[configured_params, {'use_sim_time': use_sim_time}],
+             on_exit=[EmitEvent(event=Shutdown(reason='Motion guard exited'))]),
         Node(package='yahboomcar_nav', executable='predictive_yield', output='screen',
              condition=IfCondition(prediction),
              parameters=[{'use_sim_time': use_sim_time}]),

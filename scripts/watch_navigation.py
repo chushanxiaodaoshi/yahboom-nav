@@ -19,7 +19,7 @@ from rclpy.qos import qos_profile_sensor_data
 from visualization_msgs.msg import Marker
 
 
-TOPICS = ['cmd_vel_nav', 'cmd_vel_localized_input', 'cmd_vel_checked_input', 'cmd_vel_predicted', 'cmd_vel']
+TOPICS = ['cmd_vel_localized_input', 'cmd_vel_checked_input', 'cmd_vel_predicted', 'cmd_vel']
 
 
 def path_errors(points, xy, heading):
@@ -90,7 +90,7 @@ class Watch(Node):
         self.samples['tracks'] = (time.monotonic(), str(len(msg.points)//2))
 
     def event(self, msg):
-        if msg.name in ('collision_monitor', 'predictive_yield') or (msg.level >= 30 and
+        if msg.name in ('motion_guard', 'predictive_yield') or (msg.level >= 30 and
                 msg.name in ('controller_server', 'bt_navigator', 'planner_server')):
             self.write(f'{msg.name} {msg.msg}')
 
@@ -121,7 +121,7 @@ if __name__ == '__main__':
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open('w', buffering=1) as stream:
         node = Watch(stream)
-        node.write('controller  smoother  localization  prediction  final  wheels  visible_tracks (v/w)')
+        node.write('controller  localization  prediction  final  wheels  visible_tracks (v/w)')
         print(f'观察中，Ctrl+C 结束观察。{path}', flush=True)
         try:
             rclpy.spin(node)
