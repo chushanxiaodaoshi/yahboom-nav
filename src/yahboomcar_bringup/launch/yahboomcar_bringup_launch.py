@@ -63,6 +63,7 @@ def generate_launch_description():
         package='yahboomcar_bringup',
         executable='camera_down',
         name='camera_down',
+        condition=IfCondition(LaunchConfiguration('point_camera_down')),
         output='screen',
         parameters=[{
             'tilt_angle': -80,
@@ -71,6 +72,7 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
+        DeclareLaunchArgument('point_camera_down', default_value='true'),
         imu_filter_node,
         ekf_node,
         base_link_to_imu_tf_node,
