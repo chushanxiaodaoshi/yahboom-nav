@@ -38,7 +38,7 @@ class Capture(Node):
                          rosbag2_py.ConverterOptions('cdr', 'cdr'))
         self.counts = Counter()
         self.last = {}
-        self.yaw_rate = 0.0
+        self.wheel_yaw_rate = 0.0
         self.output_rate = 0.0
         self.command = self.create_publisher(Twist, '/cmd_vel_checked_input', 1)
         self.share_phase = self.create_publisher(String, PHASE, 1)
@@ -58,6 +58,7 @@ class Capture(Node):
             ('/odom', Odometry, 'nav_msgs/msg/Odometry', qos_profile_sensor_data),
             ('/odom_raw', Odometry, 'nav_msgs/msg/Odometry', qos_profile_sensor_data),
             ('/imu', Imu, 'sensor_msgs/msg/Imu', qos_profile_sensor_data),
+            ('/imu/data', Imu, 'sensor_msgs/msg/Imu', qos_profile_sensor_data),
             ('/tf', TFMessage, 'tf2_msgs/msg/TFMessage', qos_profile_sensor_data),
             ('/tf_static', TFMessage, 'tf2_msgs/msg/TFMessage', static_qos),
             ('/cmd_vel', Twist, 'geometry_msgs/msg/Twist', qos_profile_sensor_data),
@@ -74,8 +75,8 @@ class Capture(Node):
         self.writer.write(topic, serialize_message(msg), self.get_clock().now().nanoseconds)
         self.counts[topic] += 1
         self.last[topic] = time.monotonic()
-        if topic == '/odom':
-            self.yaw_rate = msg.twist.twist.angular.z
+        if topic == '/odom_raw':
+            self.wheel_yaw_rate = msg.twist.twist.angular.z
         elif topic == '/cmd_vel':
             self.output_rate = msg.angular.z
 
@@ -116,16 +117,16 @@ def turn(executor, node, guard, label, rate):
         now = time.monotonic()
         if not node.fresh():
             raise RuntimeError('雷达、里程计或 IMU 数据中断')
-        if now - start > TURN / abs(rate) + 1.5:
-            raise RuntimeError('在规定时间内未完成转向')
+        if now - start > TURN / abs(rate) + 2.5:
+            raise RuntimeError(f'在规定时间内未完成转向，轮速累计 {math.degrees(angle):.1f}°')
         if now - start > 0.4 and (guard.reason != 'clear'
                                   or node.output_rate * rate <= 0):
             raise RuntimeError(f'转向被停车保护中止 ({guard.reason})')
         if node.count_publishers('/cmd_vel') != 1:
             raise RuntimeError('/cmd_vel 出现其它发布者')
-        if not math.isfinite(node.yaw_rate):
-            raise RuntimeError('里程计角速度无效')
-        angle += math.copysign(1.0, rate) * node.yaw_rate * (now - last)
+        if not math.isfinite(node.wheel_yaw_rate):
+            raise RuntimeError('轮式里程计角速度无效')
+        angle += math.copysign(1.0, rate) * node.wheel_yaw_rate * (now - last)
         last = now
         node.send(rate)
         spin_for(executor, 0.05)
