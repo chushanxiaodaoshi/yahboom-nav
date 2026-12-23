@@ -24,9 +24,14 @@ def generate_launch_description():
     monitor_input = PythonExpression([
         "'cmd_vel_predicted' if '", prediction, "' == 'true' else 'cmd_vel_checked_input'"
     ])
+    planner = PythonExpression([
+        "'yahboom_path_controller::CrossingPlanner' if '", prediction,
+        "' == 'true' else 'nav2_navfn_planner/NavfnPlanner'"
+    ])
     configured_params = RewrittenYaml(
         source_file=nav2_param_path, root_key='',
-        param_rewrites={'cmd_vel_in_topic': monitor_input, 'default_nav_to_pose_bt_xml': os.path.join(
+        param_rewrites={'planner_server.ros__parameters.GridBased.plugin': planner,
+                        'cmd_vel_in_topic': monitor_input, 'default_nav_to_pose_bt_xml': os.path.join(
             package_path, 'params', 'navigate_fast.xml')}, convert_types=True)
 
     nav_nodes = [

@@ -18,6 +18,7 @@ mkdir -p "${run_dir}"
 
 topics=(
     /scan
+    /crossing_tracks
     /scan_tracking_raw
     /scan_deskewed
     /odom_raw

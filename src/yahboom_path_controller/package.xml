@@ -6,6 +6,8 @@
   <maintainer email="yahboom@todo.todo">yahboom</maintainer>
   <license>Proprietary</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>nav2_navfn_planner</depend>
+  <depend>geometry_msgs</depend>
   <depend>nav2_core</depend>
   <depend>nav2_regulated_pure_pursuit_controller</depend>
   <depend>pluginlib</depend>

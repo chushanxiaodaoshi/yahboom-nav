@@ -1,5 +1,12 @@
+<class_libraries>
 <library path="yahboom_path_controller">
   <class type="yahboom_path_controller::HeadingController" base_class_type="nav2_core::Controller">
     <description>Rotate first, then follow the path with cosine-limited forward speed.</description>
   </class>
 </library>
+<library path="crossing_planner">
+  <class type="yahboom_path_controller::CrossingPlanner" base_class_type="nav2_core::GlobalPlanner">
+    <description>NavFn with temporary crossing costs for moving targets.</description>
+  </class>
+</library>
+</class_libraries>

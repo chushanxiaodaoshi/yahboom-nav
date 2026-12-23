@@ -27,9 +27,10 @@ def generate_launch_description():
         'legacy_scan_end_index': '0',
         'legacy_scan_end_delay': '0.0',
     }
-    navigation_args = {'maps': maps}
+    navigation_args = {'maps': maps, 'dynamic_prediction': LaunchConfiguration('dynamic_prediction')}
     navigation_args.update({name: LaunchConfiguration(name) for name in scan_timing})
     return LaunchDescription([
+        DeclareLaunchArgument('dynamic_prediction', default_value='false', choices=['false', 'true']),
         DeclareLaunchArgument(
             'maps',
             description='Absolute path to the occupancy-grid YAML map',

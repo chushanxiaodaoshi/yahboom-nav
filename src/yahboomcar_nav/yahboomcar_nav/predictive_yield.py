@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 import rclpy
-from geometry_msgs.msg import Point, Twist
+from geometry_msgs.msg import Point, Point32, PolygonStamped, Twist
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
@@ -27,6 +27,7 @@ class PredictiveYield(Node):
         self.reason = None
         self.hold_until = -math.inf
         self.output = self.create_publisher(Twist, '/cmd_vel_predicted', 1)
+        self.crossings = self.create_publisher(PolygonStamped, '/crossing_tracks', 1)
         self.lines = self.create_publisher(Marker, '/obstacle_predictions', 1)
         self.create_subscription(LaserScan, '/scan_nav', self.receive, qos_profile_sensor_data)
         self.create_subscription(Twist, '/cmd_vel_checked_input', self.command, 1)
@@ -67,10 +68,17 @@ class PredictiveYield(Node):
         marker.scale.x = 0.03
         marker.color.r, marker.color.g, marker.color.a = 1.0, 0.5, 1.0
         marker.lifetime.nanosec = 450000000
+        crossings = PolygonStamped()
+        crossings.header = marker.header
         for track in self.tracks:
             if track.moving() and track.stamp == seconds:
+                # Encode the observed centre, radius and one-second forecast in odom.
+                for position in (track.position, track.position + track.velocity):
+                    crossings.polygon.points.append(Point32(
+                        x=float(position[0]), y=float(position[1]), z=float(track.radius)))
                 for pos in (track.position, track.position+HORIZON*track.velocity):
                     marker.points.append(Point(x=float(pos[0]), y=float(pos[1]), z=0.1))
+        self.crossings.publish(crossings)
         self.lines.publish(marker)
 
     def emit(self, cmd, reason, detail=''):
