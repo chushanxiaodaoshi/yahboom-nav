@@ -60,3 +60,24 @@ def test_persistent_returns_exclude_crossing_and_reset_after_gap():
     assert keep[0]
     assert not history.mask(points, 2.0).any()
     assert not history.mask(np.empty((0, 2)), 2.1).any()
+
+
+@pytest.mark.parametrize('speed', [-0.6, 0.6])
+def test_wide_crossing_overlaps_previous_returns(speed):
+    from yahboomcar_nav.motion_prediction import PersistentReturns, tracked_beams
+    tracks, history = [], PersistentReturns()
+    angles = np.linspace(-1., 1., 401)
+    wall = angles < -0.85
+    for step in range(9):
+        stamp = step / 10
+        box = abs(np.tan(angles) - speed * (stamp - .4)) < .25
+        ranges = np.where(box, 1 / np.cos(angles), np.where(wall, 1.5, np.inf))
+        scan = SimpleNamespace(ranges=ranges, angle_min=-1., angle_increment=.005,
+                               range_min=.05, range_max=8.)
+        tracks, moving = tracked_beams(scan, np.zeros(2), np.eye(2), tracks, stamp)
+        valid = wall | box
+        points = ranges[valid, None] * np.column_stack((np.cos(angles[valid]),
+                                                        np.sin(angles[valid])))
+        keep = history.mask(points, stamp)
+    assert np.any(keep & box[valid])
+    assert np.array_equal(keep & ~moving[valid], wall[valid])

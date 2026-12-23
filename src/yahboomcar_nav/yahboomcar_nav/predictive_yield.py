@@ -12,7 +12,7 @@ from sensor_msgs.msg import LaserScan
 from tf2_ros import Buffer, TransformException, TransformListener
 from visualization_msgs.msg import Marker
 
-from .motion_prediction import PersistentReturns, HORIZON, clusters, first_conflict, update
+from .motion_prediction import PersistentReturns, HORIZON, tracked_beams, first_conflict
 from .relocalize import yaw
 
 
@@ -59,8 +59,7 @@ class PredictiveYield(Node):
         c, s = math.cos(angle), math.sin(angle)
         rotation = np.array([[c, -s], [s, c]])
         origin = np.array([t.translation.x, t.translation.y])
-        detections = [(origin+rotation@p, r) for p, r in clusters(scan)]
-        self.tracks = update(self.tracks, detections, seconds)
+        self.tracks, moving = tracked_beams(scan, origin, rotation, self.tracks, seconds)
         # Only the global planner uses this scan. The original scan was
         # already delivered independently to local avoidance and the guard.
         ranges = np.asarray(scan.ranges)
@@ -69,7 +68,7 @@ class PredictiveYield(Node):
         angles = scan.angle_min + indices * scan.angle_increment
         endpoints = ranges[indices, None] * np.column_stack((np.cos(angles), np.sin(angles)))
         keep = self.persistence.mask(endpoints @ rotation.T + origin, seconds)
-        for i in indices[~keep]:
+        for i in indices[~keep | moving[indices]]:
             scan.ranges[int(i)] = math.nan
         self.global_scan.publish(scan)
         self.last_scan = seconds

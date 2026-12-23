@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include "detour.hpp"
 #include "geometry_msgs/msg/polygon_stamped.hpp"
 #include "nav2_navfn_planner/navfn_planner.hpp"
 #include "pluginlib/class_list_macros.hpp"
@@ -18,34 +19,6 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
   std::mutex mutex_;
   Tracks::ConstSharedPtr tracks_;
   rclcpp::Subscription<Tracks>::SharedPtr sub_;
-
-  static double length(const nav_msgs::msg::Path & path)
-  {
-    double result = 0;
-    for (size_t i = 1; i < path.poses.size(); ++i) {
-      const auto & a = path.poses[i - 1].pose.position;
-      const auto & b = path.poses[i].pose.position;
-      result += std::hypot(b.x - a.x, b.y - a.y);
-    }
-    return result;
-  }
-
-  static bool smallDetour(const nav_msgs::msg::Path & original,
-    const nav_msgs::msg::Path & candidate)
-  {
-    if (candidate.poses.empty() || length(candidate) > length(original) + 0.15) {
-      return false;
-    }
-    for (const auto & pose : candidate.poses) {
-      const auto & p = pose.pose.position;
-      if (std::none_of(original.poses.begin(), original.poses.end(), [&](const auto & ref) {
-          return std::hypot(p.x - ref.pose.position.x, p.y - ref.pose.position.y) <= 0.25;
-        })) {
-        return false;
-      }
-    }
-    return true;
-  }
 
   // Each pair contains the observed centre (z = radius) and its 1 s forecast.
   bool addCosts(Grid & grid, const nav_msgs::msg::Path & path, const Tracks & msg,
@@ -91,13 +64,13 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
         if (separation < best) {
           best = separation;
           // Offset the penalty towards the leading side of the crossing.
-          cx = b.x + 0.10 * vx / speed;
-          cy = b.y + 0.10 * vy / speed;
+          cx = b.x + 0.07 * vx / speed;
+          cy = b.y + 0.07 * vy / speed;
           conflict = true;
         }
       }
       if (!conflict) {continue;}
-      const double radius = std::min(speed > 0.5 ? 0.19 : 0.29, 0.16 + p.z);
+      const double radius = std::min(speed > 0.5 ? 0.14 : 0.18, 0.16 + p.z);
       int x0, y0, x1, y1;
       grid.worldToMapEnforceBounds(cx - radius, cy - radius, x0, y0);
       grid.worldToMapEnforceBounds(cx + radius, cy + radius, x1, y1);
@@ -107,7 +80,7 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
           grid.mapToWorld(i, j, wx, wy);
           const double weight = 1.0 - std::hypot(wx - cx, wy - cy) / radius;
           if (weight <= 0) {continue;}
-          const auto cost = static_cast<unsigned char>(150 * weight);
+          const auto cost = static_cast<unsigned char>(90 * weight);
           if (cost > grid.getCost(i, j)) {
             grid.setCost(i, j, cost);
             changed = true;

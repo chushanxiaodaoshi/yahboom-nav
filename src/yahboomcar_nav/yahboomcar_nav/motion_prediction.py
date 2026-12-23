@@ -6,7 +6,7 @@ import math
 import numpy as np
 
 
-def clusters(scan):
+def cluster_beams(scan):
     ranges = np.asarray(scan.ranges)
     indices = np.flatnonzero(np.isfinite(ranges) & (ranges >= scan.range_min)
                              & (ranges <= min(scan.range_max, 3.0)))
@@ -16,20 +16,39 @@ def clusters(scan):
     points = ranges[indices, None] * np.column_stack((np.cos(angles), np.sin(angles)))
     breaks = ((np.diff(indices) > 2) |
               (np.linalg.norm(np.diff(points, axis=0), axis=1) > 0.13))
-    groups = np.split(points, np.flatnonzero(breaks) + 1)
+    groups = np.split(indices, np.flatnonzero(breaks) + 1)
     # A compact target can straddle the seam of a full revolution.
     seam = (len(ranges) - indices[-1] + indices[0]) * abs(scan.angle_increment)
     if (len(groups) > 1 and abs(len(ranges)*abs(scan.angle_increment)-2*math.pi) < 0.08
             and seam < 0.05 and np.linalg.norm(points[0]-points[-1]) < 0.13):
         groups[0] = np.concatenate((groups.pop(), groups[0]))
     detections = []
-    for group in groups:
+    for beams in groups:
+        group = points[np.searchsorted(indices, beams)]
         if len(group) >= 3:
             center = group.mean(axis=0)
             radius = float(np.linalg.norm(group-center, axis=1).max())
             if radius <= 0.40:
-                detections.append((center, max(0.08, radius)))
+                detections.append((center, max(0.08, radius), beams))
     return detections
+
+
+def clusters(scan):
+    return [(p, r) for p, r, _ in cluster_beams(scan)]
+
+
+def tracked_beams(scan, origin, rotation, tracks, stamp):
+    groups = cluster_beams(scan)
+    detections = [(origin + rotation @ p, r) for p, r, _ in groups]
+    tracks = update(tracks, detections, stamp)
+    # The tracker stores the measured centre unchanged. Suppress only the
+    # associated beams, never a disk that could also contain a nearby wall.
+    moving = {tuple(t.position) for t in tracks if t.stamp == stamp and t.moving()}
+    mask = np.zeros(len(scan.ranges), dtype=bool)
+    for (center, _), (_, _, beams) in zip(detections, groups):
+        if tuple(center) in moving:
+            mask[beams] = True
+    return tracks, mask
 
 
 @dataclass
