@@ -34,6 +34,15 @@ def test_installed_prediction_routing(enabled):
                 for key in layer['observation_sources'].split()}
 
     assert sources('local_costmap') == {'/scan_nav': (True, True)}
+    # The observation buffer rejects +Z laser returns before raytracing,
+    # even on a clearing-only source. Simulating a laser at z=0 hides this.
+    layer = params['global_costmap']['global_costmap']['ros__parameters']['obstacle_layer']
+    for key in layer['observation_sources'].split():
+        beam_height = 0.05 + 0.094079
+        assert layer[key].get('min_obstacle_height', 0.) <= beam_height
+        assert layer[key].get('max_obstacle_height', 0.) >= beam_height
+    if enabled:
+        assert layer['raw']['max_obstacle_height'] == layer['scan']['max_obstacle_height']
     planner = params['planner_server']['ros__parameters']['GridBased']['plugin']
     gate = params['motion_guard']['ros__parameters']['cmd_vel_in_topic']
     if enabled:

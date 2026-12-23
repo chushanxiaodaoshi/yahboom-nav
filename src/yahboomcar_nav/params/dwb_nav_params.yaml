@@ -230,6 +230,9 @@ global_costmap:
         # even when that moving hit is omitted from /scan_persistent.
         raw:
           topic: /scan_nav
+          # Nav2 also applies the height filter to clearing rays. A default
+          # ceiling of 0 m discards the actual laser plane (~0.144 m).
+          max_obstacle_height: 2.0
           data_type: "LaserScan"
           marking: false
           clearing: true
