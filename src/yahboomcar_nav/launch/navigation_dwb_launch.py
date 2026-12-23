@@ -28,9 +28,13 @@ def generate_launch_description():
         "'yahboom_path_controller::CrossingPlanner' if '", prediction,
         "' == 'true' else 'nav2_navfn_planner/NavfnPlanner'"
     ])
+    global_scan = PythonExpression([
+        "'/scan_persistent' if '", prediction, "' == 'true' else '/scan_nav'"
+    ])
     configured_params = RewrittenYaml(
         source_file=nav2_param_path, root_key='',
-        param_rewrites={'planner_server.ros__parameters.GridBased.plugin': planner,
+        param_rewrites={'global_costmap.global_costmap.ros__parameters.obstacle_layer.scan.topic': global_scan,
+                        'planner_server.ros__parameters.GridBased.plugin': planner,
                         'cmd_vel_in_topic': monitor_input, 'default_nav_to_pose_bt_xml': os.path.join(
             package_path, 'params', 'navigate_fast.xml')}, convert_types=True)
 

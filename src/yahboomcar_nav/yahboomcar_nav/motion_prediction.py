@@ -116,3 +116,29 @@ def first_conflict(tracks, now, pose, speed, turn):
             if np.any(np.linalg.norm(path-future, axis=1) <= 0.23+track.radius):
                 return track
     return None
+
+
+class PersistentReturns:
+    """Mark stationary returns in odom while leaving clearing rays intact."""
+
+    def __init__(self):
+        self.history = deque(maxlen=32)
+
+    def mask(self, points, stamp):
+        from scipy.spatial import cKDTree
+
+        if self.history and (stamp <= self.history[-1][0] or stamp - self.history[-1][0] > 0.45):
+            self.history.clear()
+        while self.history and stamp - self.history[0][0] > 0.85:
+            self.history.popleft()
+        self.history.append((stamp, cKDTree(points)))
+        keep = np.ones(len(points), dtype=bool)
+        # Require spatial support at two earlier times. Never turn a
+        # suppressed hit into an infinite ray through a real obstacle.
+        for age in (0.25, 0.60):
+            tree = next((tree for t, tree in reversed(self.history) if stamp - t >= age), None)
+            if tree is None:
+                return np.zeros(len(points), dtype=bool)
+            distances, _ = tree.query(points, distance_upper_bound=0.065)
+            keep &= np.isfinite(distances)
+        return keep

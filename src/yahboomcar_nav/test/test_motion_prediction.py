@@ -48,3 +48,15 @@ def test_stationary_centroid_jitter_or_single_jump(offsets):
     for step, offset in enumerate(offsets):
         tracks = update(tracks, [(np.array([0.35, offset]), 0.1)], step*0.08)
         assert not any(track.moving() for track in tracks)
+
+
+def test_persistent_returns_exclude_crossing_and_reset_after_gap():
+    from yahboomcar_nav.motion_prediction import PersistentReturns
+    history = PersistentReturns()
+    for step in range(10):
+        points = np.array([[1., 0.02 * (step % 2)], [0.5, 0.8 - 0.1 * step]])
+        keep = history.mask(points, step / 10)
+        assert not keep[1]
+    assert keep[0]
+    assert not history.mask(points, 2.0).any()
+    assert not history.mask(np.empty((0, 2)), 2.1).any()
