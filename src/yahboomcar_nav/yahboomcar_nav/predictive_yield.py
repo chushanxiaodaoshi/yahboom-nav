@@ -22,6 +22,7 @@ class PredictiveYield(Node):
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer, self)
         self.tracks = []
+        self.confirmed_since = {}
         self.pending = deque(maxlen=12)
         self.last_scan = -math.inf
         self.reason = None
@@ -70,14 +71,20 @@ class PredictiveYield(Node):
         marker.lifetime.nanosec = 450000000
         crossings = PolygonStamped()
         crossings.header = marker.header
+        persistent = {}
         for track in self.tracks:
             if track.moving() and track.stamp == seconds:
-                # Encode the observed centre, radius and one-second forecast in odom.
+                since = self.confirmed_since.get(id(track), seconds)
+                persistent[id(track)] = since
+                # A brief detection can stop the car, but must not redirect the path.
+                if seconds - since < 0.18:
+                    continue
                 for position in (track.position, track.position + track.velocity):
                     crossings.polygon.points.append(Point32(
                         x=float(position[0]), y=float(position[1]), z=float(track.radius)))
                 for pos in (track.position, track.position+HORIZON*track.velocity):
                     marker.points.append(Point(x=float(pos[0]), y=float(pos[1]), z=0.1))
+        self.confirmed_since = persistent
         self.crossings.publish(crossings)
         self.lines.publish(marker)
 

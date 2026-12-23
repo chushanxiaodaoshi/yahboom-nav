@@ -19,6 +19,34 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
   Tracks::ConstSharedPtr tracks_;
   rclcpp::Subscription<Tracks>::SharedPtr sub_;
 
+  static double length(const nav_msgs::msg::Path & path)
+  {
+    double result = 0;
+    for (size_t i = 1; i < path.poses.size(); ++i) {
+      const auto & a = path.poses[i - 1].pose.position;
+      const auto & b = path.poses[i].pose.position;
+      result += std::hypot(b.x - a.x, b.y - a.y);
+    }
+    return result;
+  }
+
+  static bool smallDetour(const nav_msgs::msg::Path & original,
+    const nav_msgs::msg::Path & candidate)
+  {
+    if (candidate.poses.empty() || length(candidate) > length(original) + 0.15) {
+      return false;
+    }
+    for (const auto & pose : candidate.poses) {
+      const auto & p = pose.pose.position;
+      if (std::none_of(original.poses.begin(), original.poses.end(), [&](const auto & ref) {
+          return std::hypot(p.x - ref.pose.position.x, p.y - ref.pose.position.y) <= 0.25;
+        })) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   // Each pair contains the observed centre (z = radius) and its 1 s forecast.
   bool addCosts(Grid & grid, const nav_msgs::msg::Path & path, const Tracks & msg,
     const geometry_msgs::msg::Transform & transform, double age)
@@ -38,7 +66,7 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
       const double x = transform.translation.x + c * p.x - s * p.y + age * vx;
       const double y = transform.translation.y + s * p.x + c * p.y + age * vy;
       double distance = 0.0;
-      double best = 0.23 + p.z;
+      double best = 0.18 + p.z;
       double cx = 0, cy = 0;
       bool conflict = false;
       for (size_t i = 1; i < path.poses.size(); ++i) {
@@ -52,6 +80,8 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
         if (step < 1e-6 || distance < 0.12) {continue;}
         const double lateral = ((b.x - a.x) * vy - (b.y - a.y) * vx) / step;
         if (std::abs(lateral) < 0.65 * speed) {continue;}
+        // For a brief crossing, let the velocity gate yield instead of steering.
+        if (2.0 * (0.18 + p.z) / std::abs(lateral) < 1.15) {continue;}
         const double separation = std::hypot(b.x - x - t * vx, b.y - y - t * vy);
         if (separation < best) {
           best = separation;
@@ -62,7 +92,7 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
         }
       }
       if (!conflict) {continue;}
-      const double radius = 0.27 + p.z;
+      const double radius = std::min(0.29, 0.16 + p.z);
       int x0, y0, x1, y1;
       grid.worldToMapEnforceBounds(cx - radius, cy - radius, x0, y0);
       grid.worldToMapEnforceBounds(cx + radius, cy + radius, x1, y1);
@@ -72,7 +102,7 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
           grid.mapToWorld(i, j, wx, wy);
           const double weight = 1.0 - std::hypot(wx - cx, wy - cy) / radius;
           if (weight <= 0) {continue;}
-          const auto cost = static_cast<unsigned char>(245 * std::sqrt(weight));
+          const auto cost = static_cast<unsigned char>(150 * weight);
           if (cost > grid.getCost(i, j)) {
             grid.setCost(i, j, cost);
             changed = true;
@@ -130,7 +160,10 @@ public:
     } restore{costmap_, costmap_};
     costmap_ = &snapshot;
     auto candidate = NavfnPlanner::createPlan(start, goal);
-    if (candidate.poses.empty()) {return original;}
+    if (!smallDetour(original, candidate)) {
+      RCLCPP_INFO_THROTTLE(logger_, *clock_, 1000, "Prediction detour too large: yielding on original route");
+      return original;
+    }
     RCLCPP_INFO_THROTTLE(logger_, *clock_, 1000, "Crossing conflict: planned with predicted costs");
     return candidate;
   }
