@@ -34,6 +34,23 @@ class PredictiveYield(Node):
         self.create_subscription(LaserScan, '/scan_nav', self.receive, qos_profile_sensor_data)
         self.create_subscription(Twist, '/cmd_vel_checked_input', self.command, 1)
         self.create_timer(0.025, self.process)
+        self.global_connected = None
+        self.create_timer(5.0, self.check_global_scan)
+
+    def check_global_scan(self):
+        # A visible RViz marker only confirms the tracker. Check the actual
+        # costmap endpoint rather than counting RViz or diagnostic subscribers.
+        connected = any(
+            sub.node_name == 'global_costmap'
+            for sub in self.get_subscriptions_info_by_topic(self.global_scan.topic_name)
+        )
+        if connected == self.global_connected:
+            return
+        self.global_connected = connected
+        if connected:
+            self.get_logger().info('global_costmap subscribed to /scan_persistent')
+        else:
+            self.get_logger().warning('No global_costmap subscription to /scan_persistent')
 
     def receive(self, scan):
         self.pending.append(scan)

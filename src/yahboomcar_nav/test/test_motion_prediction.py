@@ -81,3 +81,20 @@ def test_wide_crossing_overlaps_previous_returns(speed):
         keep = history.mask(points, stamp)
     assert np.any(keep & box[valid])
     assert np.array_equal(keep & ~moving[valid], wall[valid])
+
+
+@pytest.mark.parametrize('width', [0.08, 0.26])
+def test_measured_box_half_width(width):
+    angles = np.deg2rad(np.arange(-180, 180))
+    rays = (np.cos(angles) > 0) & (abs(.55 * np.tan(angles)) <= width / 2)
+    scan = SimpleNamespace(ranges=np.where(rays, .55 / np.cos(angles), np.inf),
+                           angle_min=-np.pi, angle_increment=np.pi / 180,
+                           range_min=.12, range_max=8.)
+    (_, radius), = clusters(scan)
+    assert radius == pytest.approx(width / 2, abs=.01)
+
+
+def test_small_box_keeps_velocity_gate_clearance():
+    from yahboomcar_nav.motion_prediction import Track
+    track = Track(np.array([.30, -.1]), np.array([0., .2]), .04, 1., 0., confirmed=True)
+    assert first_conflict([track], 1., np.zeros(3), 0., 0.) is track

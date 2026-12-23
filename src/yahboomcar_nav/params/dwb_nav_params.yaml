@@ -226,6 +226,16 @@ global_costmap:
           obstacle_max_range: 2.5
           obstacle_min_range: 0.0
           inf_is_valid: true
+        # Enabled only by the prediction launch. Clear up to the measured hit
+        # even when that moving hit is omitted from /scan_persistent.
+        raw:
+          topic: /scan_nav
+          data_type: "LaserScan"
+          marking: false
+          clearing: true
+          raytrace_max_range: 3.0
+          raytrace_min_range: 0.0
+          inf_is_valid: true
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: True

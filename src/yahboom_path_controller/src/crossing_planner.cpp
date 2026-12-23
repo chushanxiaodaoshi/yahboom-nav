@@ -22,7 +22,7 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
 
   // Each pair contains the observed centre (z = radius) and its 1 s forecast.
   bool addCosts(Grid & grid, const nav_msgs::msg::Path & path, const Tracks & msg,
-    const geometry_msgs::msg::Transform & transform, double age)
+    const geometry_msgs::msg::Transform & transform, double age, double peak)
   {
     const double angle = tf2::getYaw(transform.rotation);
     const double c = std::cos(angle), s = std::sin(angle);
@@ -70,7 +70,9 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
         }
       }
       if (!conflict) {continue;}
-      const double radius = std::min(speed > 0.5 ? 0.14 : 0.18, 0.16 + p.z);
+      // Keep the lateral bias compact for narrow returns. Previously the
+      // minimum cluster size saturated the radius cap even for a thin box.
+      const double radius = std::min(speed > 0.5 ? 0.14 : 0.18, 0.08 + p.z);
       int x0, y0, x1, y1;
       grid.worldToMapEnforceBounds(cx - radius, cy - radius, x0, y0);
       grid.worldToMapEnforceBounds(cx + radius, cy + radius, x1, y1);
@@ -80,7 +82,7 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
           grid.mapToWorld(i, j, wx, wy);
           const double weight = 1.0 - std::hypot(wx - cx, wy - cy) / radius;
           if (weight <= 0) {continue;}
-          const auto cost = static_cast<unsigned char>(90 * weight);
+          const auto cost = static_cast<unsigned char>(peak * weight);
           if (cost > grid.getCost(i, j)) {
             grid.setCost(i, j, cost);
             changed = true;
@@ -129,21 +131,28 @@ public:
       std::lock_guard<Grid::mutex_t> lock(*costmap_->getMutex());
       snapshot = *costmap_;
     }
-    if (!addCosts(snapshot, original, *tracks, transform, age)) {return original;}
-    // NavFn reads costmap_ during createPlan. Restore it on every return and exception.
-    struct Restore {
-      Grid * & target;
-      Grid * saved;
-      ~Restore() {target = saved;}
-    } restore{costmap_, costmap_};
-    costmap_ = &snapshot;
-    auto candidate = NavfnPlanner::createPlan(start, goal);
-    if (!smallDetour(original, candidate)) {
-      RCLCPP_INFO_THROTTLE(logger_, *clock_, 1000, "Prediction detour too large: yielding on original route");
-      return original;
+    // A one-cell change on a 5 cm grid can exceed the detour budget. Retry
+    // with a smaller bias on the same unmodified grid, never lowering real costs.
+    for (double peak : {90.0, 35.0, 12.0}) {
+      Grid trial(snapshot);
+      if (!addCosts(trial, original, *tracks, transform, age, peak)) {return original;}
+      // NavFn reads costmap_ during createPlan. Restore it even on exceptions.
+      struct Restore {
+        Grid * & target;
+        Grid * saved;
+        ~Restore() {target = saved;}
+      } restore{costmap_, costmap_};
+      costmap_ = &trial;
+      auto candidate = NavfnPlanner::createPlan(start, goal);
+      if (smallDetour(original, candidate)) {
+        RCLCPP_INFO_THROTTLE(logger_, *clock_, 1000,
+          "Crossing conflict: planned with predicted costs (peak %.0f)", peak);
+        return candidate;
+      }
     }
-    RCLCPP_INFO_THROTTLE(logger_, *clock_, 1000, "Crossing conflict: planned with predicted costs");
-    return candidate;
+    RCLCPP_INFO_THROTTLE(logger_, *clock_, 1000,
+      "Prediction detour too large: yielding on original route");
+    return original;
   }
 };
 }  // namespace yahboom_path_controller

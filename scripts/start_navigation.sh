@@ -11,9 +11,7 @@ stop_robot() {
         >/dev/null 2>&1 || true
 }
 
-"${script_dir}/start_agent.sh"
 source "${script_dir}/common.sh"
-trap stop_robot EXIT
 
 if [[ "$#" -ne 1 ]]; then
     echo "Usage: $0 /absolute/path/to/map.yaml" >&2
@@ -30,6 +28,13 @@ if [[ ! -f "${repo_root}/install/setup.bash" ]]; then
     echo "Repository is not built. Run: ${repo_root}/scripts/build.sh" >&2
     exit 1
 fi
+
+if [[ "${DYNAMIC_PREDICTION:-false}" == true ]]; then
+    "${script_dir}/ensure_prediction_config.sh"
+fi
+
+"${script_dir}/start_agent.sh"
+trap stop_robot EXIT
 
 echo "Waiting up to 30 seconds for /scan..."
 timeout 30 ros2 topic echo /scan --once >/dev/null

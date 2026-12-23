@@ -11,16 +11,11 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from nav2_common.launch import RewrittenYaml
 
-def generate_launch_description():
-    package_path = get_package_share_directory('yahboomcar_nav')
-    nav2_bringup_dir = get_package_share_directory('nav2_bringup')
 
-    use_sim_time = LaunchConfiguration('use_sim_time', default='false')
-    namespece = LaunchConfiguration('namespece', default='')
-    map_yaml_path = LaunchConfiguration('maps')
-    nav2_param_path = LaunchConfiguration('params_file', default=os.path.join(
-        package_path, 'params', 'dwb_nav_params.yaml'))
-    prediction = LaunchConfiguration('dynamic_prediction')
+def navigation_parameters(package_path, nav2_param_path, prediction):
+    # Keep instantaneous returns for local safety. In prediction mode, global
+    # clearing must still see rays suppressed by the stationary-return filter.
+    layer = 'global_costmap.global_costmap.ros__parameters.obstacle_layer.'
     monitor_input = PythonExpression([
         "'cmd_vel_predicted' if '", prediction, "' == 'true' else 'cmd_vel_checked_input'"
     ])
@@ -31,12 +26,32 @@ def generate_launch_description():
     global_scan = PythonExpression([
         "'/scan_persistent' if '", prediction, "' == 'true' else '/scan_nav'"
     ])
-    configured_params = RewrittenYaml(
+    sources = PythonExpression([
+        "'scan raw' if '", prediction, "' == 'true' else 'scan'"
+    ])
+    return RewrittenYaml(
         source_file=nav2_param_path, root_key='',
-        param_rewrites={'global_costmap.global_costmap.ros__parameters.obstacle_layer.scan.topic': global_scan,
-                        'planner_server.ros__parameters.GridBased.plugin': planner,
-                        'cmd_vel_in_topic': monitor_input, 'default_nav_to_pose_bt_xml': os.path.join(
-            package_path, 'params', 'navigate_fast.xml')}, convert_types=True)
+        param_rewrites={
+            layer + 'observation_sources': sources,
+            layer + 'scan.topic': global_scan,
+            layer + 'scan.clearing': PythonExpression(["'", prediction, "' != 'true'"]),
+            'planner_server.ros__parameters.GridBased.plugin': planner,
+            'cmd_vel_in_topic': monitor_input,
+            'default_nav_to_pose_bt_xml': os.path.join(package_path, 'params', 'navigate_fast.xml'),
+        }, convert_types=True)
+
+
+def generate_launch_description():
+    package_path = get_package_share_directory('yahboomcar_nav')
+    nav2_bringup_dir = get_package_share_directory('nav2_bringup')
+
+    use_sim_time = LaunchConfiguration('use_sim_time', default='false')
+    namespece = LaunchConfiguration('namespece', default='')
+    map_yaml_path = LaunchConfiguration('maps')
+    nav2_param_path = LaunchConfiguration('params_file', default=os.path.join(
+        package_path, 'params', 'dwb_nav_params.yaml'))
+    prediction = LaunchConfiguration('dynamic_prediction')
+    configured_params = navigation_parameters(package_path, nav2_param_path, prediction)
 
     nav_nodes = [
         ('nav2_controller', 'controller_server', [('cmd_vel', 'cmd_vel_localized_input')]),

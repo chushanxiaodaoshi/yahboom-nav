@@ -29,7 +29,9 @@ def cluster_beams(scan):
             center = group.mean(axis=0)
             radius = float(np.linalg.norm(group-center, axis=1).max())
             if radius <= 0.40:
-                detections.append((center, max(0.08, radius), beams))
+                # Estimate a half-width from visible returns. An 8 cm box
+                # need not occupy a 16 cm diameter in global planning.
+                detections.append((center, max(0.04, radius), beams))
     return detections
 
 
@@ -132,7 +134,8 @@ def first_conflict(tracks, now, pose, speed, turn):
         if 0 <= age <= 0.45 and track.moving():
             future = track.position + (age+times[:, None])*track.velocity
             # Chassis half-diagonal plus clearance for lidar centroid error.
-            if np.any(np.linalg.norm(path-future, axis=1) <= 0.23+track.radius):
+            # Keep the original conservative minimum for the velocity gate.
+            if np.any(np.linalg.norm(path-future, axis=1) <= 0.23 + max(0.08, track.radius)):
                 return track
     return None
 
