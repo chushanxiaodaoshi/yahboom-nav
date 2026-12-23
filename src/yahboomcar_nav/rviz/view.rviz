@@ -41,7 +41,7 @@ Visualization Manager:
       Name: Obstacle predictions
       Enabled: true
       Value: true
-      Marker Topic:
+      Topic:
         Value: /obstacle_predictions
         Reliability Policy: Reliable
         Durability Policy: Volatile

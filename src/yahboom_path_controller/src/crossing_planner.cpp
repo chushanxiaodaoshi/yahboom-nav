@@ -80,9 +80,14 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
         if (step < 1e-6 || distance < 0.12) {continue;}
         const double lateral = ((b.x - a.x) * vy - (b.y - a.y) * vx) / step;
         if (std::abs(lateral) < 0.65 * speed) {continue;}
-        // For a brief crossing, let the velocity gate yield instead of steering.
-        if (2.0 * (0.18 + p.z) / std::abs(lateral) < 1.15) {continue;}
-        const double separation = std::hypot(b.x - x - t * vx, b.y - y - t * vy);
+        // Closest simultaneous approach within this segment. A fast target
+        // may cross between two grid samples even if both endpoints are clear.
+        const double dt = step / 0.15;
+        const double rx = b.x - x - t * vx, ry = b.y - y - t * vy;
+        const double ux = (b.x - a.x) / dt - vx, uy = (b.y - a.y) / dt - vy;
+        const double back = std::clamp((rx * ux + ry * uy) /
+          std::max(1e-9, ux * ux + uy * uy), 0.0, dt);
+        const double separation = std::hypot(rx - back * ux, ry - back * uy);
         if (separation < best) {
           best = separation;
           // Offset the penalty towards the leading side of the crossing.
@@ -92,7 +97,7 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
         }
       }
       if (!conflict) {continue;}
-      const double radius = std::min(0.29, 0.16 + p.z);
+      const double radius = std::min(speed > 0.5 ? 0.19 : 0.29, 0.16 + p.z);
       int x0, y0, x1, y1;
       grid.worldToMapEnforceBounds(cx - radius, cy - radius, x0, y0);
       grid.worldToMapEnforceBounds(cx + radius, cy + radius, x1, y1);
