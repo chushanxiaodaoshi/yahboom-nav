@@ -1,0 +1,9 @@
+# Ubuntu 22.04 / Python 3.10，使用 ROS 2 Humble 对应的系统 Python。
+# 先按 README 准备 ROS 和厂家工作空间。以下仅列出 Python 第三方依赖。
+numpy==1.26.4
+scipy==1.13.0
+opencv-python==4.9.0.80
+# 原厂虚拟机已有系统包 PyYAML 5.4.1 和 pytest 6.2.5。
+PyYAML>=5.4.1,<7
+pytest>=6.2.5,<8
+setuptools>=58.2.0
