@@ -22,12 +22,14 @@ def main():
         parser.error('cannot read map image')
     occupancy = (255.0 - image) / 255.0
     free = occupancy < metadata['free_thresh']
+    # 用八邻域连通域统计面积。按地图分辨率把 0.01 m² 换算成格数，避免写死像素阈值。
     labels, _ = ndimage.label(occupancy > metadata['occupied_thresh'], np.ones((3, 3)))
     sizes = np.bincount(labels.ravel())
     for i in np.flatnonzero((sizes > 0) & (sizes <= round(0.01 / metadata['resolution'] ** 2))):
         if i == 0:
             continue
         component = labels == i
+        # 只有周围两格都确认可通行时才去掉小点，保留紧邻墙体或未知区域的回波。
         ring = ndimage.binary_dilation(component, structure=np.ones((5, 5))) & ~component
         if ring.any() and free[ring].all():
             image[component] = 254

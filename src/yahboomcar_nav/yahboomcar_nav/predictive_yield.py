@@ -65,6 +65,7 @@ class PredictiveYield(Node):
                 self.pending.popleft()
                 continue
             try:
+                # 用采样时刻的车体位姿投影这一帧。转弯时若套用最新位姿，墙面也会跟着移动。
                 t = self.buffer.lookup_transform('odom', scan.header.frame_id, stamp).transform
             except TransformException:
                 return  # Wait for the EKF pose at acquisition time.
@@ -85,6 +86,7 @@ class PredictiveYield(Node):
         angles = scan.angle_min + indices * scan.angle_increment
         endpoints = ranges[indices, None] * np.column_stack((np.cos(angles), np.sin(angles)))
         keep = self.persistence.mask(endpoints @ rotation.T + origin, seconds)
+        # 移动箱面的回波可能连续几帧重叠，即使通过了静止筛选，仍要去掉已跟踪的运动点。
         for i in indices[~keep | moving[indices]]:
             scan.ranges[int(i)] = math.nan
         self.global_scan.publish(scan)
@@ -103,9 +105,11 @@ class PredictiveYield(Node):
             if track.moving() and track.stamp == seconds:
                 # Track.observe already requires motion in both halves of a
                 # multi-scan window. Deliver its first confirmed velocity promptly.
+                # 规划器每次读两个点，取当前位置与 1 s 后位置之差得到速度，z 存点簇半径。
                 for position in (track.position, track.position + track.velocity):
                     crossings.polygon.points.append(Point32(
                         x=float(position[0]), y=float(position[1]), z=float(track.radius)))
+                # RViz 橙线按 HORIZON 画出预测位移，长度与传给规划器的点对间距不同。
                 for pos in (track.position, track.position+HORIZON*track.velocity):
                     marker.points.append(Point(x=float(pos[0]), y=float(pos[1]), z=0.1))
         self.crossings.publish(crossings)
@@ -132,8 +136,10 @@ class PredictiveYield(Node):
             return
         t = tf.transform
         pose = np.array([t.translation.x, t.translation.y, yaw(t.rotation)])
+        # 让行检查用当前速度指令推算车的位置，兼顾减速和倒车时的相遇风险。
         conflict = first_conflict(self.tracks, now, pose, cmd.linear.x, cmd.angular.z)
         if conflict is not None:
+            # 每次检出冲突都推迟放行时间，避免一帧漏检就让小车重新起步。
             self.hold_until = now+0.25
             x, y = conflict.position
             vx, vy = conflict.velocity

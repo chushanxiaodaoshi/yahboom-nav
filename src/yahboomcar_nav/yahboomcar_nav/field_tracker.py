@@ -34,6 +34,7 @@ class Fields:
         self.grid = grid
         self.res = resolution
         occupied = grid >= 65
+        # 粗层在降采样前先取邻域最大值，避免漏掉薄墙。两层的距离都换算成米。
         self.levels = [(distance_transform_edt(~occ)*resolution*scale, scale)
                        for occ, scale in [(maximum_filter(occupied, 2)[::2, ::2], 2),
                                           (occupied, 1)]]
@@ -42,13 +43,16 @@ class Fields:
         def distances(p, field, scale):
             c, s = math.cos(p[2]), math.sin(p[2])
             x, y = points.T
+            # 数组按行、列索引，对应地图的 y、x。减去半格，把坐标原点移到首格中心。
             coordinates = np.array([p[1]+s*x+c*y, p[0]+c*x-s*y]) / (self.res*scale)-0.5
             return map_coordinates(field, coordinates, order=1, mode='constant', cval=1.)
 
+        # 两层都以里程计预测的位姿为基准，细层从粗层求得的偏移量开始迭代。
         delta = np.zeros(3)
         bound = np.array([0.14, 0.14, 0.14])
         for field, scale in self.levels:
             def residual(delta):
+                # 把位姿修正量也计入残差，减少沿长直墙匹配时的位置跳动。
                 return np.r_[distances(prior+delta, field, scale), 2.0*delta]
             fit = least_squares(residual, delta, bounds=(-bound, bound),
                                 loss='soft_l1', f_scale=0.08, max_nfev=12)
@@ -59,6 +63,7 @@ class Fields:
         if not (0 <= row < self.grid.shape[0] and 0 <= col < self.grid.shape[1]
                 and self.grid[row, col] == 0):
             return None
+        # 至少 55% 的点距最近的占据栅格不足 14 cm，才接受本次匹配。
         return p if np.mean(distances(p, *self.levels[-1]) < 0.14) >= 0.55 else None
 
 
@@ -87,6 +92,7 @@ class TurnHold:
             self.pending = True
 
     def ready_to_match(self, scan_stamp, now):
+        # 按扫描时间判断，跳过最后一次明显转动后 0.18 s 内的帧，避免用迟到的旧帧校正。
         return (not self.pending or
                 (now - self.odom_time < 0.4 and scan_stamp >= self.last_turn + 0.18))
 
@@ -123,6 +129,7 @@ class Tracker(Node):
         self.create_timer(0.05, self.update)
 
     def command(self, msg):
+        # 转向时沿用上次可信的 map → odom，允许原地转动。重新匹配成功后才恢复平移。
         if self.turn.pending:
             allowed = msg.angular.z != 0.0 and msg.linear.x == 0.0 and self.can_carry()
         else:
@@ -198,6 +205,7 @@ class Tracker(Node):
         offsets = beam_offsets(idx, len(ranges), scan.time_increment,
                                self.scan_period, self.scan_end_index, self.scan_end_delay)
         first, last = float(offsets.min()), float(offsets.max())
+        # 选有效激光束采样时段的中点，缩短首尾两束到参考时刻的时间差。
         reference = (first + last) / 2
         reference_stamp = stamp + Duration(seconds=reference)
         try:
@@ -247,6 +255,7 @@ class Tracker(Node):
         if pose is None:
             return
         self.good = time.monotonic()
+        # 匹配得到的是车体在栅格中的位姿。先变换到 map，再消去同一时刻的 odom → 车体。
         self.offset = compose(compose(self.origin, pose), inverse(odom))
         self.publish_offset(now if self.turn.pending else reference_stamp)
         self.turn.reset()

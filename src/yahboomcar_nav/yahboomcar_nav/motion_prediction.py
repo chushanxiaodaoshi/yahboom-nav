@@ -14,6 +14,7 @@ def cluster_beams(scan):
         return []
     angles = scan.angle_min + indices * scan.angle_increment
     points = ranges[indices, None] * np.column_stack((np.cos(angles), np.sin(angles)))
+    # 允许中间漏掉一束，但相邻有效点相距超过 13 cm 就分成两簇。
     breaks = ((np.diff(indices) > 2) |
               (np.linalg.norm(np.diff(points, axis=0), axis=1) > 0.13))
     groups = np.split(indices, np.flatnonzero(breaks) + 1)
@@ -41,6 +42,7 @@ def clusters(scan):
 
 def tracked_beams(scan, origin, rotation, tracks, stamp):
     groups = cluster_beams(scan)
+    # 先把各帧的中心变到 odom 坐标系，避免小车自身转向时把静止物体判成运动目标。
     detections = [(origin + rotation @ p, r) for p, r, _ in groups]
     tracks = update(tracks, detections, stamp)
     # The tracker stores the measured centre unchanged. Suppress only the
@@ -76,6 +78,7 @@ class Track:
             return
         times = np.array([t for t, _ in self.history])
         points = np.array([p for _, p in self.history])
+        # 时间减去均值后，分别对 x、y 做直线拟合，斜率就是两个方向的速度。
         times -= times.mean()
         self.velocity = (times @ points) / (times @ times)
         speed = np.linalg.norm(self.velocity)
@@ -86,6 +89,7 @@ class Track:
         direction = self.velocity / speed
         middle = np.argmin(abs(times))
         along = (points-points[0]) @ direction
+        # 沿拟合方向检查前后两段的位移，再用二维残差排除左右跳动的点簇。
         residual = points-points.mean(axis=0)-times[:, None]*self.velocity
         self.confirmed = (along[-1] >= 0.07 and along[middle] >= 0.02
                           and along[-1]-along[middle] >= 0.02
@@ -105,6 +109,7 @@ def update(tracks, detections, stamp):
             error = np.linalg.norm(center-expected)
             if error <= min(0.45, 0.08 + 1.8*dt) and abs(radius-track.radius) < 0.15:
                 pairs.append((error, i, j))
+    # 按预测位置与观测中心的距离从小到大配对，每条轨迹和每个点簇最多用一次。
     used_tracks, used_centers = set(), set()
     for _, i, j in sorted(pairs):
         if i in used_tracks or j in used_centers:
@@ -132,6 +137,7 @@ def first_conflict(tracks, now, pose, speed, turn):
     for track in tracks:
         age = now-track.stamp
         if 0 <= age <= 0.45 and track.moving():
+            # 先补上观测到当前的时间差，再逐时刻比较双方位置，区分错时通过和同时相遇。
             future = track.position + (age+times[:, None])*track.velocity
             # Chassis half-diagonal plus clearance for lidar centroid error.
             # Keep the original conservative minimum for the velocity gate.
@@ -157,6 +163,7 @@ class PersistentReturns:
         keep = np.ones(len(points), dtype=bool)
         # Require spatial support at two earlier times. Never turn a
         # suppressed hit into an infinite ray through a real obstacle.
+        # 两次历史查询都在 6.5 cm 内找到近邻，才把该点交给全局障碍层标记。
         for age in (0.25, 0.60):
             tree = next((tree for t, tree in reversed(self.history) if stamp - t >= age), None)
             if tree is None:

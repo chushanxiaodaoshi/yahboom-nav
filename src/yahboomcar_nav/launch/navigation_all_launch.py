@@ -22,6 +22,7 @@ def include(package_name, launch_file, arguments=None):
 
 def generate_launch_description():
     maps = LaunchConfiguration('maps')
+    # 实车未标定每束激光的采样时刻。默认不为缺少时序的扫描指定假定周期。
     scan_timing = {
         'legacy_scan_period': '0.0',
         'legacy_scan_end_index': '0',

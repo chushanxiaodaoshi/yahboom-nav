@@ -107,6 +107,7 @@ class HoldToDrive(Node):
             return
         if self.release_job is not None:
             self.root.after_cancel(self.release_job)
+        # 键盘连发可能插入短暂的松键事件。若同一按键很快再次按下，上面的回调会取消停车。
         self.release_job = self.root.after(
             self.release_debounce_ms,
             lambda: self.finish_release(key),

@@ -23,6 +23,7 @@ def generate_launch_description():
         Node(
             package='tf2_ros',
             executable='static_transform_publisher',
+            # 建图和导航使用同一组雷达安装偏移，避免同一面墙在两个阶段投影到不同位置。
             name='base_link_to_base_laser',
             arguments=[
                 '-0.0046412', '0', '0.094079',

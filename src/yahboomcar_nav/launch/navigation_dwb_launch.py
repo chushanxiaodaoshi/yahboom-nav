@@ -16,6 +16,7 @@ def navigation_parameters(package_path, nav2_param_path, prediction):
     # Keep instantaneous returns for local safety. In prediction mode, global
     # clearing must still see rays suppressed by the stationary-return filter.
     layer = 'global_costmap.global_costmap.ros__parameters.obstacle_layer.'
+    # 启用预测后，定位节点输出的指令先经过让行检查，再送到近场保护节点。
     monitor_input = PythonExpression([
         "'cmd_vel_predicted' if '", prediction, "' == 'true' else 'cmd_vel_checked_input'"
     ])
@@ -26,6 +27,7 @@ def navigation_parameters(package_path, nav2_param_path, prediction):
     global_scan = PythonExpression([
         "'/scan_persistent' if '", prediction, "' == 'true' else '/scan_nav'"
     ])
+    # 预测模式下，全局障碍层用 scan 标记持续回波，用 raw 清除射线经过的旧障碍。
     sources = PythonExpression([
         "'scan raw' if '", prediction, "' == 'true' else 'scan'"
     ])
@@ -53,6 +55,7 @@ def generate_launch_description():
     prediction = LaunchConfiguration('dynamic_prediction')
     configured_params = navigation_parameters(package_path, nav2_param_path, prediction)
 
+    # 跟踪路径和执行恢复动作时，速度指令都要先交给 field_tracker 检查定位状态。
     nav_nodes = [
         ('nav2_controller', 'controller_server', [('cmd_vel', 'cmd_vel_localized_input')]),
         ('nav2_planner', 'planner_server', []),
@@ -88,6 +91,7 @@ def generate_launch_description():
              name='lifecycle_manager_localization',
              parameters=[{'autostart': True, 'node_names': ['map_server'],
                           'use_sim_time': use_sim_time}]),
+        # 两种模式都保留近场保护。保护节点退出时，一并关闭本次导航启动的节点。
         Node(package='yahboomcar_nav', executable='motion_guard', output='both',
              parameters=[configured_params, {'use_sim_time': use_sim_time}],
              on_exit=[EmitEvent(event=Shutdown(reason='Motion guard exited'))]),

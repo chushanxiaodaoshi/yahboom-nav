@@ -21,11 +21,14 @@ class HeadingController : public nav2_regulated_pure_pursuit_controller::Regulat
   {
     const double now = clock_->now().seconds();
     const double dt = now - last_update_;
+    // 前进对准、倒车对准和终点调姿的参考方向不同。切换模式或采样间隔异常时清空积分。
     if (mode != last_mode_ || dt <= 0.0 || dt > 0.25) {
       integral_ = 0.0;
     } else {
       const double candidate = integral_ + ki_ * error * dt;
+      // 用实测角速度提供阻尼，避免前视点突变时对角度误差求差分产生尖峰。
       const double raw = kp_ * error + candidate - kd_ * measured_rate;
+      // 输出饱和时，只允许积分项沿减轻饱和的方向变化。
       if (std::abs(raw) < rotate_to_heading_angular_vel_ || raw * error < 0.0) {
         integral_ = std::clamp(candidate, -rotate_to_heading_angular_vel_, rotate_to_heading_angular_vel_);
       }
@@ -77,12 +80,15 @@ public:
     const auto & end = path.poses.back().pose;
     double forward = 0.0;
     double turn = 0.0;
+    // 到达位置容差范围后只调整终点朝向。途中则在原地转向和平移之间切换。
+    // 转向退出门槛取进入门槛的 60%，防止点云抖动使小车在两种状态间反复切换。
     if (std::hypot(end.position.x, end.position.y) <= goal_dist_tol_) {
       turn = yawCommand(tf2::getYaw(end.orientation), velocity.angular.z, 2);
     } else if (std::abs(heading) >= rotate_to_heading_min_angle_ ||
       (last_mode_ != 0 && std::abs(heading) >= 0.6 * rotate_to_heading_min_angle_)) {
       turn = yawCommand(heading, velocity.angular.z, travel.sign > 0 ? 1 : -1);
     } else {
+      // 平移时将曲率用于限速，角速度保持为零，减少差速底盘边走边转造成的打滑。
       const double curvature = distance > 1e-4 ? 2.0 * point.y / (distance * distance) : 0.0;
       // Regulate a speed magnitude before applying the chosen direction.
       double sign = 1.0;

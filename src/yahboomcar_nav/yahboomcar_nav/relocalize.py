@@ -43,12 +43,14 @@ class MapMatcher:
                      (col >= 0) & (col < self.grid.shape[1]))
             rows, cols = np.nonzero(valid)
             distances = self.distances[row[valid], col[valid]]
+            # 落在地图外的点得零分，仍计入分母，避免仅凭少数落在墙边的点得到高分。
             hits = np.zeros(valid.shape)
             hits[rows, cols] = np.exp(-0.5 * (distances / 0.10) ** 2)
             scores.append(hits.mean(axis=1))
         return np.stack(scores)
 
     def match(self, scans):
+        # 先在空闲区域约每 20 cm 取一点，每点尝试 24 个朝向，间隔 15°。
         stride = max(1, round(0.20 / self.resolution))
         row, col = np.nonzero(self.grid[::stride, ::stride] == 0)
         if not len(row) or not np.any(self.grid >= 65):
@@ -60,6 +62,7 @@ class MapMatcher:
             self.score(poses[i:i + 768], scans).mean(axis=0)
             for i in range(0, len(poses), 768)
         ])
+        # 合并位置和朝向都接近的候选，避免集中搜索同一个角落而漏掉其他相似位置。
         seeds = []
         for index in np.argsort(scores)[::-1]:
             pose = poses[index]
@@ -69,6 +72,7 @@ class MapMatcher:
                 if len(seeds) == 12:
                     break
 
+        # 在每个候选附近以一格和 3° 为步长细搜，再剔除越界或落在非空闲格的位姿。
         d = np.arange(-2, 3) * self.resolution
         da = np.deg2rad(np.arange(-3, 4) * 3)
         offsets = np.stack(np.meshgrid(d, d, da), axis=-1).reshape(-1, 3)
@@ -86,6 +90,7 @@ class MapMatcher:
         pose = poses[best]
         distinct = ((np.linalg.norm(poses[:, :2] - pose[:2], axis=1) >= 0.35) |
                     (angular_distance(poses[:, 2], pose[2]) >= np.deg2rad(30)))
+        # 按三帧平均分选出最优位姿。每帧都要达到 0.48 分，且比其余相距较远的候选高出至少 0.07 分。
         if per_scan[:, best].min() < 0.48:
             return None
         if distinct.any() and np.any(per_scan[:, best] - per_scan[:, distinct].max(axis=1) < 0.07):
@@ -171,6 +176,7 @@ class Relocalizer(Node):
             return
         index = index[np.linspace(0, len(index) - 1, min(64, len(index)), dtype=int)]
         angle = msg.angle_min + index * msg.angle_increment
+        # 雷达比 base_link 原点靠后约 4.6 mm，偏移量与建图、导航的静态变换一致。
         self.scans.append(np.column_stack((ranges[index] * np.cos(angle) - 0.0046412,
                                            ranges[index] * np.sin(angle))))
         self.last_scan = now
@@ -199,6 +205,7 @@ class Relocalizer(Node):
             self.match_map = self.map
             info = self.match_map.info
             grid = np.asarray(self.match_map.data).reshape(info.height, info.width)
+            # 后台搜索期间继续检查里程计和导航状态，防止车已开走却发布停车时的位姿。
             self.pending = self.worker.submit(
                 lambda grid, resolution, scans: MapMatcher(grid, resolution).match(scans),
                 grid, info.resolution, tuple(self.scans))

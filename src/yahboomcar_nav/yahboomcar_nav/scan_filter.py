@@ -22,6 +22,7 @@ class ScanFilter(Node):
                 angle = scan.angle_min + i * scan.angle_increment
                 x = distance * math.cos(angle) - 0.0046412
                 y = distance * math.sin(angle)
+                # 按车身长 30 cm、宽 20 cm 过滤自身回波。保留束的下标，避免改变后续点的角度。
                 if abs(x) <= 0.15 and abs(y) <= 0.10:
                     scan.ranges[i] = math.nan
         self.output.publish(scan)

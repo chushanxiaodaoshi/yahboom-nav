@@ -28,7 +28,7 @@ def generate_launch_description():
             '/complementary_filter.launch.py'])
     )
 
-
+    # 轮速提供车体前向速度和角速度，IMU 提供绕 z 轴的角速度，融合结果发布到 /odom。
     ekf_node = Node(
         package='robot_localization', executable='ekf_node',
         name='ekf_filter_node', output='screen',
@@ -40,6 +40,7 @@ def generate_launch_description():
                 # Avoid counting wheel-integrated pose and wheel twist twice.
                 'odom0_config': [False] * 6 + [True, False, False, False, False, True] + [False] * 3,
                 'imu0_config': [False] * 11 + [True] + [False] * 3,
+                # 实车四段转向回放中，原阈值会滤掉起转和换向时的轮速。这里调整的是观测拒绝门槛。
                 # The upstream 1.542 gate rejected wheel twist at turn onset
                 # and reversal. 20.0 was the smallest tested gate that
                 # tracked all four recorded turns and settled at each stop.
@@ -63,6 +64,7 @@ def generate_launch_description():
      arguments=['-0.002999', '-0.0030001','0.031701','0','0','0','base_link','imu_frame']
     )
 
+    # 让相机朝下，避免挡住雷达的扫描平面。
     camera_down_node = Node(
         package='yahboomcar_bringup',
         executable='camera_down',

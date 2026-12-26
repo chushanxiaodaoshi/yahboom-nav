@@ -30,12 +30,14 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
     bool changed = false;
     for (size_t k = 0; k + 1 < points.size(); k += 2) {
       const auto & p = points[k];
+      // 两点的时间间隔为 1 s，坐标差就是速度分量。速度只需旋转到全局坐标系。
       const double dx = points[k + 1].x - p.x, dy = points[k + 1].y - p.y;
       const double vx = c * dx - s * dy, vy = s * dx + c * dy;
       const double speed = std::hypot(vx, vy);
       if (!(speed >= 0.12 && speed <= 2.01 && p.z >= 0 && p.z <= 0.41)) {
         continue;
       }
+      // 按消息延迟外推到当前时刻，再从这一位置预测小车沿途会遇到的障碍物。
       const double x = transform.translation.x + c * p.x - s * p.y + age * vx;
       const double y = transform.translation.y + s * p.x + c * p.y + age * vy;
       double distance = 0.0;
@@ -51,6 +53,7 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
         const double t = distance / 0.15;
         if (t > 3.5) {break;}
         if (step < 1e-6 || distance < 0.12) {continue;}
+        // 路段单位方向与目标速度的叉积给出横向分速度，沿路同向或迎面运动不按横穿处理。
         const double lateral = ((b.x - a.x) * vy - (b.y - a.y) * vx) / step;
         if (std::abs(lateral) < 0.65 * speed) {continue;}
         // Closest simultaneous approach within this segment. A fast target
@@ -58,12 +61,15 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
         const double dt = step / 0.15;
         const double rx = b.x - x - t * vx, ry = b.y - y - t * vy;
         const double ux = (b.x - a.x) / dt - vx, uy = (b.y - a.y) / dt - vy;
+        // 以路段终点的到达时刻为基准，向前回溯 back 秒时的相对位置为 r - back * u。
+        // 令间距平方对 back 的导数为零，再把最近时刻限制在本路段内。
         const double back = std::clamp((rx * ux + ry * uy) /
           std::max(1e-9, ux * ux + uy * uy), 0.0, dt);
         const double separation = std::hypot(rx - back * ux, ry - back * uy);
         if (separation < best) {
           best = separation;
           // Offset the penalty towards the leading side of the crossing.
+          // 从路段终点沿障碍物运动方向偏移 7 cm，提高前方代价，引导路线从它身后绕过。
           cx = b.x + 0.07 * vx / speed;
           cy = b.y + 0.07 * vy / speed;
           conflict = true;
@@ -83,6 +89,7 @@ class CrossingPlanner : public nav2_navfn_planner::NavfnPlanner
           const double weight = 1.0 - std::hypot(wx - cx, wy - cy) / radius;
           if (weight <= 0) {continue;}
           const auto cost = static_cast<unsigned char>(peak * weight);
+          // 只抬高代价，保留原地图中代价更高的墙体和障碍物。
           if (cost > grid.getCost(i, j)) {
             grid.setCost(i, j, cost);
             changed = true;
@@ -108,6 +115,7 @@ public:
 
   nav_msgs::msg::Path createPlan(const Pose & start, const Pose & goal) override
   {
+    // 先求常规路线，用它估算各段到达时间。预测信息失效或绕行过大时仍可沿用这条路线。
     const auto original = NavfnPlanner::createPlan(start, goal);
     Tracks::ConstSharedPtr tracks;
     {

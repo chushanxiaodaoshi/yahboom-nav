@@ -161,6 +161,7 @@ def turn(executor, node, guard, label, rate):
                 raise RuntimeError('本段已两次暂停，传感器或 TF 再次中断')
             recoveries += 1
             await_recovery(executor, node, guard)
+            # 恢复后从当前时刻继续积分，停车等待的时间不计入转角。
             last = start = time.monotonic()
             deadline += last - now
             continue
@@ -171,6 +172,7 @@ def turn(executor, node, guard, label, rate):
             raise RuntimeError(f'转向被停车保护中止 ({guard.reason})')
         if not math.isfinite(node.wheel_yaw_rate):
             raise RuntimeError('轮式里程计角速度无效')
+        # 用原始轮速判断转过的角度，避免待验证的融合里程计异常时整段采样卡住。
         angle += math.copysign(1.0, rate) * node.wheel_yaw_rate * (now - last)
         last = now
         node.send(rate)

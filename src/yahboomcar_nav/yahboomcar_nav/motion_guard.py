@@ -25,10 +25,12 @@ def region_scale(points, v, w, config):
         return 0., 'mixed_command'
     x, y = points.T
     half_length, half_width = 0.15, 0.10
+    # 原地转向时检查车身四周的矩形区域，平移时只沿行驶方向延长检测区。
     if w:
         margin = config['rotation_margin']
         inside = (abs(x) <= half_length+margin) & (abs(y) <= half_width+margin)
         return (0., 'rotate_stop') if inside.sum() >= config['trigger_points'] else (1., 'clear')
+    # 倒车时将纵轴反向，车尾就能复用车头的停车区和减速区。两区重叠时停车优先。
     along = x if v > 0 else -x
     for zone, scale in [('stop', 0.), ('slow', config['slowdown_ratio'])]:
         inside = ((along >= -half_length) & (along <= half_length+config[zone+'_end_margin'])
@@ -79,6 +81,7 @@ class MotionGuard(Node):
                 self.pending.popleft()
             r = np.asarray(scan.ranges)
             idx = np.flatnonzero(np.isfinite(r) & (r >= scan.range_min) & (r <= scan.range_max))
+            # 正无穷表示量程内无回波。若既无有效距离也无正无穷，就不能据此判定前方畅通。
             if not len(idx) and not np.isposinf(r).any():
                 self.scan_time = -math.inf
                 return
@@ -90,6 +93,7 @@ class MotionGuard(Node):
 
     def evaluate(self, now):
         v, w = self.cmd.linear.x, self.cmd.angular.z
+        # 速度指令按本机接收时间判超时，扫描和 TF 则用 ROS 时钟对照消息时间戳。
         if time.monotonic()-self.cmd_time > self.cfg['command_timeout'] or not (v or w):
             return 0., 'idle'
         if not math.isfinite(v) or not math.isfinite(w) or (v and w):
@@ -103,6 +107,7 @@ class MotionGuard(Node):
         if abs(now-Time.from_msg(tf.header.stamp).nanoseconds*1e-9) > self.cfg['source_timeout']:
             return 0., 'tf_stale'
         t = tf.transform
+        # 把采样时存入 odom 的点转回当前车体坐标系，计入从扫描到下发指令之间的车身运动。
         points = (self.points-[t.translation.x, t.translation.y]) @ rotation(yaw(t.rotation))
         return region_scale(points, v, w, self.cfg)
 

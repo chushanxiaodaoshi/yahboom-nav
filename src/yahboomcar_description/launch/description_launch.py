@@ -28,6 +28,7 @@ def generate_launch_description():
     )
 
 
+    # 车体原点在地面投影上方 5 cm。计算雷达相对地面的高度时还要加上安装高度。
     tf_base_footprint_to_base_link = Node(
         package='tf2_ros',
         executable='static_transform_publisher',
